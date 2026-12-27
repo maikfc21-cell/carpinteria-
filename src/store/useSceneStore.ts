@@ -128,6 +128,13 @@ interface SceneState {
   displayUnit: DisplayUnit;
   selectedModuleId: string | null;
   validationAlert: string | null;
+  moduleConfidence: Record<string, number>;
+  loadScannedPlan: (
+    wallLengthMm: number,
+    modules: CarpentryModule[],
+    confidenceMap: Record<string, number>,
+    spaceName?: string
+  ) => void;
   setDisplayUnit: (unit: DisplayUnit) => void;
   selectModule: (moduleId: string | null) => void;
   clearAlert: () => void;
@@ -163,6 +170,37 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   displayUnit: "cm",
   selectedModuleId: "mod_base_02",
   validationAlert: null,
+  moduleConfidence: {},
+
+  loadScannedPlan: (wallLengthMm, modules, confidenceMap, spaceName) =>
+    set((state) => {
+      const carpentry = state.scene.layers.carpentry;
+      const firstWall = state.scene.space.walls[0];
+      if (!carpentry || !firstWall) return state;
+      return {
+        selectedModuleId: modules[0]?.id ?? null,
+        validationAlert: null,
+        moduleConfidence: confidenceMap,
+        scene: {
+          ...state.scene,
+          space: {
+            ...state.scene.space,
+            name: spaceName ?? "Plano Escaneado (IA)",
+            walls: [
+              { ...firstWall, length: Math.max(1000, Math.round(wallLengthMm)) },
+              ...state.scene.space.walls.slice(1),
+            ],
+          },
+          layers: {
+            ...state.scene.layers,
+            carpentry: {
+              ...carpentry,
+              modules,
+            },
+          },
+        },
+      };
+    }),
 
   setDisplayUnit: (unit) => set({ displayUnit: unit }),
 

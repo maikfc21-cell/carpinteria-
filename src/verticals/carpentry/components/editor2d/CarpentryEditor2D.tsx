@@ -19,6 +19,7 @@ export default function CarpentryEditor2D() {
   const scene = useSceneStore((s) => s.scene);
   const displayUnit = useSceneStore((s) => s.displayUnit);
   const selectedModuleId = useSceneStore((s) => s.selectedModuleId);
+  const moduleConfidence = useSceneStore((s) => s.moduleConfidence);
   const selectModule = useSceneStore((s) => s.selectModule);
 
   const carpentry = scene.layers.carpentry;
@@ -87,7 +88,17 @@ export default function CarpentryEditor2D() {
                       ? "#1e293b"
                       : "#785134"
                   }
-                  stroke={isSelected ? "#38bdf8" : "#cbd5e1"}
+                  stroke={
+                    isSelected
+                      ? "#38bdf8"
+                      : moduleConfidence[mod.id] !== undefined
+                      ? (moduleConfidence[mod.id] ?? 1) >= 0.85
+                        ? "#22c55e"
+                        : (moduleConfidence[mod.id] ?? 1) >= 0.6
+                        ? "#eab308"
+                        : "#ef4444"
+                      : "#cbd5e1"
+                  }
                   strokeWidth={isSelected ? 3 : 1}
                   cornerRadius={2}
                 />
