@@ -1,9 +1,12 @@
 import { create } from "zustand";
 import type {
+  CarpentryModule,
   QualityTier,
   SceneMaster,
   SectionFunction,
 } from "@/verticals/carpentry/schemas/scene.schema";
+
+export type DisplayUnit = "cm" | "mm";
 
 export const INITIAL_DEMO_SCENE: SceneMaster = {
   schema_version: "1.0.0",
@@ -12,9 +15,7 @@ export const INITIAL_DEMO_SCENE: SceneMaster = {
     id: "spc_01",
     name: "Cocina Principal (Demo)",
     ceiling_height: 2600,
-    walls: [
-      { id: "w1", length: 2600, height: 2600, angle_deg: 0 },
-    ],
+    walls: [{ id: "w1", length: 2600, height: 2600, angle_deg: 0 }],
     openings: [],
   },
   layers: {
@@ -124,11 +125,24 @@ export const INITIAL_DEMO_SCENE: SceneMaster = {
 
 interface SceneState {
   scene: SceneMaster;
+  displayUnit: DisplayUnit;
   selectedModuleId: string | null;
   validationAlert: string | null;
+  setDisplayUnit: (unit: DisplayUnit) => void;
   selectModule: (moduleId: string | null) => void;
   clearAlert: () => void;
   setQualityTier: (tier: QualityTier) => void;
+  updateWallLength: (lengthMm: number) => void;
+  addModule: (zone: "LOWER" | "UPPER") => void;
+  removeModule: (moduleId: string) => void;
+  updateModuleDimensions: (
+    moduleId: string,
+    dims: Partial<{ width: number; height: number; depth: number }>
+  ) => void;
+  updateModulePosition: (
+    moduleId: string,
+    pos: Partial<{ x: number; y: number }>
+  ) => void;
   updateModuleFunction: (
     moduleId: string,
     newFunction: SectionFunction,
@@ -138,8 +152,11 @@ interface SceneState {
 
 export const useSceneStore = create<SceneState>((set, get) => ({
   scene: INITIAL_DEMO_SCENE,
+  displayUnit: "cm",
   selectedModuleId: "mod_base_02",
   validationAlert: null,
+
+  setDisplayUnit: (unit) => set({ displayUnit: unit }),
 
   selectModule: (moduleId) =>
     set({ selectedModuleId: moduleId, validationAlert: null }),
@@ -166,8 +183,198 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       };
     }),
 
+  updateWallLength: (lengthMm) =>
+    set((state) => {
+      if (!Number.isFinite(lengthMm) || lengthMm < 600) return state;
+      const firstWall = state.scene.space.walls[0];
+      if (!firstWall) return state;
+      return {
+        scene: {
+          ...state.scene,
+          space: {
+            ...state.scene.space,
+            walls: [
+              { ...firstWall, length: Math.round(lengthMm) },
+              ...state.scene.space.walls.slice(1),
+            ],
+          },
+        },
+      };
+    }),
+
+  addModule: (zone) =>
+    set((state) => {
+      const carpentry = state.scene.layers.carpentry;
+      if (!carpentry) return state;
+
+      // Calcular posición X al final de los módulos existentes en esa misma zona
+      const sameZone = carpentry.modules.filter((m) => m.zone === zone);
+      const nextX = sameZone.reduce(
+        (max, m) => Math.max(max, m.position.x + m.dimensions.width),
+        zone === "LOWER" ? 50 : 50
+      );
+
+      const newId = `mod_${zone.toLowerCase()}_${Date.now().toString().slice(-4)}`;
+      const newMod: CarpentryModule = {
+        id: newId,
+        wall_id: "w1",
+        zone,
+        position: { x: nextX, y: zone === "LOWER" ? 100 : 1450, z: 0 },
+        dimensions:
+          zone === "LOWER"
+            ? { width: 600, height: 720, depth: 580 }
+            : { width: 600, height: 700, depth: 340 },
+        overrides: null,
+        sections: [
+          {
+            id: `sec_${Date.now().toString().slice(-4)}`,
+            bounds: { x_pct: 0, y_pct: 0, w_pct: 100, h_pct: 100 },
+            function: "DOORS_WITH_SHELVES",
+            config: {
+              door_count: 1,
+              hinge_side: "LEFT",
+              shelf_count: 1,
+              hinge_type: "AUTO_FROM_QUALITY_TIER",
+            },
+          },
+        ],
+      };
+
+      return {
+        selectedModuleId: newId,
+        validationAlert: null,
+        scene: {
+          ...state.scene,
+          layers: {
+            ...state.scene.layers,
+            carpentry: {
+              ...carpentry,
+              modules: [...carpentry.modules, newMod],
+            },
+          },
+        },
+      };
+    }),
+
+  removeModule: (moduleId) =>
+    set((state) => {
+      const carpentry = state.scene.layers.carpentry;
+      if (!carpentry) return state;
+      const filtered = carpentry.modules.filter((m) => m.id !== moduleId);
+      return {
+        selectedModuleId: filtered[0]?.id ?? null,
+        validationAlert: null,
+        scene: {
+          ...state.scene,
+          layers: {
+            ...state.scene.layers,
+            carpentry: {
+              ...carpentry,
+              modules: filtered,
+            },
+          },
+        },
+      };
+    }),
+
+  updateModuleDimensions: (moduleId, dims) => {
+    const { scene, displayUnit } = get();
+    const carpentry = scene.layers.carpentry;
+    if (!carpentry) return;
+
+    const target = carpentry.modules.find((m) => m.id === moduleId);
+    if (!target) return;
+
+    const nextWidth = Math.max(50, Math.round(dims.width ?? target.dimensions.width));
+    const nextHeight = Math.max(100, Math.round(dims.height ?? target.dimensions.height));
+    const nextDepth = Math.max(150, Math.round(dims.depth ?? target.dimensions.depth));
+
+    const firstSection = target.sections[0];
+    const tier = carpentry.global_config.quality_tier;
+    const maxDrawerWidth = tier === "PREMIUM" ? 1200 : 1000;
+
+    if (firstSection?.function === "DRAWERS" && nextDepth < 350) {
+      const minLabel = displayUnit === "cm" ? "35 cm" : "350 mm";
+      set({
+        validationAlert: `Bloqueado: las gavetas requieren una profundidad mínima de ${minLabel}.`,
+      });
+      return;
+    }
+
+    if (firstSection?.function === "DRAWERS" && nextWidth > maxDrawerWidth) {
+      const maxLabel =
+        displayUnit === "cm" ? `${maxDrawerWidth / 10} cm` : `${maxDrawerWidth} mm`;
+      set({
+        validationAlert: `Bloqueado: el ancho máximo para gavetas en ${tier} es ${maxLabel}.`,
+      });
+      return;
+    }
+
+    const updatedModules = carpentry.modules.map((mod) => {
+      if (mod.id !== moduleId) return mod;
+      const sec = mod.sections[0];
+      const updatedSections =
+        sec && sec.function === "DOORS_WITH_SHELVES"
+          ? [
+              {
+                ...sec,
+                config: {
+                  ...sec.config,
+                  door_count: nextWidth > 600 ? 2 : 1,
+                  hinge_side: nextWidth > 600 ? ("BOTH" as const) : ("LEFT" as const),
+                },
+              },
+              ...mod.sections.slice(1),
+            ]
+          : mod.sections;
+
+      return {
+        ...mod,
+        dimensions: { width: nextWidth, height: nextHeight, depth: nextDepth },
+        sections: updatedSections,
+      };
+    });
+
+    set({
+      validationAlert: null,
+      scene: {
+        ...scene,
+        layers: {
+          ...scene.layers,
+          carpentry: { ...carpentry, modules: updatedModules },
+        },
+      },
+    });
+  },
+
+  updateModulePosition: (moduleId, pos) =>
+    set((state) => {
+      const carpentry = state.scene.layers.carpentry;
+      if (!carpentry) return state;
+      const updatedModules = carpentry.modules.map((mod) => {
+        if (mod.id !== moduleId) return mod;
+        return {
+          ...mod,
+          position: {
+            ...mod.position,
+            x: Math.max(0, Math.round(pos.x ?? mod.position.x)),
+            y: Math.max(0, Math.round(pos.y ?? mod.position.y)),
+          },
+        };
+      });
+      return {
+        scene: {
+          ...state.scene,
+          layers: {
+            ...state.scene.layers,
+            carpentry: { ...carpentry, modules: updatedModules },
+          },
+        },
+      };
+    }),
+
   updateModuleFunction: (moduleId, newFunction, count) => {
-    const { scene } = get();
+    const { scene, displayUnit } = get();
     const carpentry = scene.layers.carpentry;
     if (!carpentry) return;
 
@@ -177,23 +384,27 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     const tier = carpentry.global_config.quality_tier;
     const maxDrawerWidth = tier === "PREMIUM" ? 1200 : 1000;
 
-    // Candado 1: Profundidad mínima para gavetas (>= 350 mm)
     if (newFunction === "DRAWERS" && target.dimensions.depth < 350) {
+      const depthStr =
+        displayUnit === "cm"
+          ? `${target.dimensions.depth / 10} cm`
+          : `${target.dimensions.depth} mm`;
+      const minStr = displayUnit === "cm" ? "35 cm" : "350 mm";
       set({
-        validationAlert: `Bloqueado: profundidad insuficiente (${target.dimensions.depth} mm). Las gavetas requieren al menos 350 mm.`,
+        validationAlert: `Bloqueado: profundidad insuficiente (${depthStr}). Las gavetas requieren al menos ${minStr}.`,
       });
       return;
     }
 
-    // Candado 2: Ancho máximo de gaveta según calidad
     if (newFunction === "DRAWERS" && target.dimensions.width > maxDrawerWidth) {
+      const maxStr =
+        displayUnit === "cm" ? `${maxDrawerWidth / 10} cm` : `${maxDrawerWidth} mm`;
       set({
-        validationAlert: `Bloqueado: el ancho (${target.dimensions.width} mm) supera el máximo de ${maxDrawerWidth} mm para gavetas en calidad ${tier}.`,
+        validationAlert: `Bloqueado: el ancho supera el máximo de ${maxStr} para gavetas en calidad ${tier}.`,
       });
       return;
     }
 
-    // Configuración automática según función elegida
     const doorCount = target.dimensions.width > 600 ? 2 : 1;
     const drawerCount = count ?? 3;
     const shelfCount = count ?? 2;

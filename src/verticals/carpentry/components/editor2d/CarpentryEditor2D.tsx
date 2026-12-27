@@ -3,34 +3,59 @@
 import { Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import { useSceneStore } from "@/store/useSceneStore";
 
-const SCALE = 0.22; // 1 mm = 0.22 px
-const PADDING_X = 40;
+const SCALE = 0.2; // 1 mm = 0.2 px (permite ver hasta ~3 metros cómodamente)
+const PADDING_X = 35;
 const FLOOR_Y = 480;
+
+function formatUnit(mm: number, unit: "cm" | "mm") {
+  if (unit === "cm") {
+    const cm = Number((mm / 10).toFixed(1));
+    return `${cm} cm`;
+  }
+  return `${Math.round(mm)} mm`;
+}
 
 export default function CarpentryEditor2D() {
   const scene = useSceneStore((s) => s.scene);
+  const displayUnit = useSceneStore((s) => s.displayUnit);
   const selectedModuleId = useSceneStore((s) => s.selectedModuleId);
   const selectModule = useSceneStore((s) => s.selectModule);
 
   const carpentry = scene.layers.carpentry;
   if (!carpentry) return null;
 
+  const wallLengthMm = scene.space.walls[0]?.length ?? 2600;
+  const wallWidthPx = wallLengthMm * SCALE;
+
   return (
     <div className="flex h-full w-full flex-col items-center justify-center overflow-auto bg-slate-950 p-4">
-      <div className="mb-2 flex w-full max-w-[660px] items-center justify-between text-xs text-slate-400">
-        <span>Alzado Frontal 2D (Escala en mm)</span>
+      <div className="mb-2 flex w-full max-w-[700px] items-center justify-between text-xs text-slate-400">
+        <span>
+          Alzado Frontal 2D • Pared: {formatUnit(wallLengthMm, displayUnit)}
+        </span>
         <span>Haz clic en un módulo para editarlo</span>
       </div>
 
       <Stage
-        width={660}
+        width={Math.max(700, wallWidthPx + PADDING_X * 2)}
         height={520}
         className="rounded-xl border border-slate-800 bg-slate-900 shadow-inner"
       >
         <Layer>
+          {/* Contorno de la pared */}
+          <Rect
+            x={PADDING_X}
+            y={FLOOR_Y - 2400 * SCALE}
+            width={wallWidthPx}
+            height={2400 * SCALE}
+            stroke="#334155"
+            strokeWidth={1}
+            dash={[6, 4]}
+          />
+
           {/* Línea de piso */}
           <Line
-            points={[20, FLOOR_Y, 640, FLOOR_Y]}
+            points={[15, FLOOR_Y, Math.max(685, wallWidthPx + PADDING_X + 20), FLOOR_Y]}
             stroke="#475569"
             strokeWidth={2}
           />
@@ -52,7 +77,6 @@ export default function CarpentryEditor2D() {
                 onClick={() => selectModule(mod.id)}
                 onTap={() => selectModule(mod.id)}
               >
-                {/* Cuerpo del módulo */}
                 <Rect
                   width={w}
                   height={h}
@@ -68,18 +92,13 @@ export default function CarpentryEditor2D() {
                   cornerRadius={2}
                 />
 
-                {/* Simbología: Gavetas */}
                 {fn === "DRAWERS" &&
                   Array.from({ length: section?.config?.count ?? 3 }).map((_, idx, arr) => {
                     const rowH = h / arr.length;
                     const rowY = idx * rowH;
                     return (
                       <Group key={idx}>
-                        <Line
-                          points={[0, rowY, w, rowY]}
-                          stroke="#e2e8f0"
-                          strokeWidth={1}
-                        />
+                        <Line points={[0, rowY, w, rowY]} stroke="#e2e8f0" strokeWidth={1} />
                         <Line
                           points={[w * 0.35, rowY + rowH / 2, w * 0.65, rowY + rowH / 2]}
                           stroke="#f8fafc"
@@ -89,15 +108,10 @@ export default function CarpentryEditor2D() {
                     );
                   })}
 
-                {/* Simbología: Puertas */}
                 {fn === "DOORS_WITH_SHELVES" && (
                   <>
                     {(section?.config?.door_count ?? 2) === 2 && (
-                      <Line
-                        points={[w / 2, 0, w / 2, h]}
-                        stroke="#e2e8f0"
-                        strokeWidth={1.5}
-                      />
+                      <Line points={[w / 2, 0, w / 2, h]} stroke="#e2e8f0" strokeWidth={1.5} />
                     )}
                     <Line
                       points={[6, 6, w / 2 - 4, h / 2, 6, h - 6]}
@@ -108,7 +122,6 @@ export default function CarpentryEditor2D() {
                   </>
                 )}
 
-                {/* Simbología: Solo Entrepaños */}
                 {fn === "OPEN_SHELVES" &&
                   Array.from({ length: section?.config?.shelf_count ?? 2 }).map((_, idx, arr) => {
                     const shelfY = ((idx + 1) * h) / (arr.length + 1);
@@ -122,10 +135,9 @@ export default function CarpentryEditor2D() {
                     );
                   })}
 
-                {/* Etiqueta de cota */}
-                {w > 30 && (
+                {w > 28 && (
                   <Text
-                    text={`${mod.dimensions.width} mm`}
+                    text={formatUnit(mod.dimensions.width, displayUnit)}
                     y={-18}
                     width={w}
                     align="center"

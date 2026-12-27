@@ -36,20 +36,33 @@ export default function WorkspacePage() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
   const scene = useSceneStore((s) => s.scene);
+  const displayUnit = useSceneStore((s) => s.displayUnit);
   const selectedModuleId = useSceneStore((s) => s.selectedModuleId);
   const validationAlert = useSceneStore((s) => s.validationAlert);
+
+  const setDisplayUnit = useSceneStore((s) => s.setDisplayUnit);
   const setQualityTier = useSceneStore((s) => s.setQualityTier);
+  const updateWallLength = useSceneStore((s) => s.updateWallLength);
+  const addModule = useSceneStore((s) => s.addModule);
+  const removeModule = useSceneStore((s) => s.removeModule);
+  const updateModuleDimensions = useSceneStore((s) => s.updateModuleDimensions);
+  const updateModulePosition = useSceneStore((s) => s.updateModulePosition);
   const updateModuleFunction = useSceneStore((s) => s.updateModuleFunction);
 
   const carpentry = scene.layers.carpentry;
   const qualityTier = carpentry?.global_config.quality_tier ?? "PREMIUM";
   const selectedModule = carpentry?.modules.find((m) => m.id === selectedModuleId);
   const currentFunction = selectedModule?.sections[0]?.function;
+  const wallLengthMm = scene.space.walls[0]?.length ?? 2600;
 
-  // Fallback local instantáneo mientras responde el servidor
+  // Conversión limpia mm <-> cm para los inputs
+  const toDisplay = (mm: number) =>
+    displayUnit === "cm" ? Number((mm / 10).toFixed(1)) : Math.round(mm);
+  const toMm = (val: number) => (displayUnit === "cm" ? val * 10 : val);
+  const stepValue = displayUnit === "cm" ? 0.5 : 5;
+
   const localBom = useMemo(() => calculateLiveBom(scene), [scene]);
 
-  // Recálculo oficial en servidor (Caja Negra) con debounce de 300 ms
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
@@ -71,7 +84,7 @@ export default function WorkspacePage() {
           setServerQuote(data);
         }
       } catch {
-        // Ignorar abortos al cambiar rápido
+        // Ignorar abortos
       } finally {
         setQuoteLoading(false);
       }
@@ -112,12 +125,12 @@ export default function WorkspacePage() {
     <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
       {/* Barra Superior */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-5 py-3">
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <div>
             <h1 className="text-sm font-bold tracking-wide text-white">
               DPB • Suite de Carpintería Paramétrica
             </h1>
-            <p className="text-xs text-slate-400">{scene.space.name} • v1 Borrador</p>
+            <p className="text-xs text-slate-400">{scene.space.name}</p>
           </div>
           <Link
             href="/catalog"
@@ -127,21 +140,40 @@ export default function WorkspacePage() {
           </Link>
         </div>
 
-        {/* Selector de Vista */}
-        <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-1 text-xs">
-          {(["2D", "SPLIT", "3D"] as const).map((mode) => (
-            <button
-              key={mode}
-              onClick={() => setViewMode(mode)}
-              className={`rounded-md px-3 py-1 font-medium transition ${
-                viewMode === mode
-                  ? "bg-sky-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {mode === "SPLIT" ? "2D + 3D" : mode}
-            </button>
-          ))}
+        {/* Controles Centrales: Vista + Unidades */}
+        <div className="flex items-center gap-3">
+          <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-1 text-xs">
+            {(["2D", "SPLIT", "3D"] as const).map((mode) => (
+              <button
+                key={mode}
+                onClick={() => setViewMode(mode)}
+                className={`rounded-md px-3 py-1 font-medium transition ${
+                  viewMode === mode
+                    ? "bg-sky-500 text-slate-950"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {mode === "SPLIT" ? "2D + 3D" : mode}
+              </button>
+            ))}
+          </div>
+
+          {/* Selector de Unidades: cm / mm */}
+          <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-1 text-xs">
+            {(["cm", "mm"] as const).map((u) => (
+              <button
+                key={u}
+                onClick={() => setDisplayUnit(u)}
+                className={`rounded-md px-2.5 py-1 font-semibold uppercase transition ${
+                  displayUnit === u
+                    ? "bg-indigo-500 text-white"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {u}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Selector de Calidad Global */}
@@ -186,9 +218,9 @@ export default function WorkspacePage() {
           )}
         </main>
 
-        {/* Panel Lateral: Presupuesto + Guardar + Inspector */}
-        <aside className="flex w-80 flex-col gap-4 overflow-y-auto border-l border-slate-800 bg-slate-900 p-4">
-          {/* Presupuesto en Vivo (Conectado a Supabase) */}
+        {/* Panel Lateral */}
+        <aside className="flex w-84 flex-col gap-4 overflow-y-auto border-l border-slate-800 bg-slate-900 p-4">
+          {/* Presupuesto en Vivo */}
           <div className="rounded-xl border border-emerald-500/30 bg-slate-950 p-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium uppercase tracking-wider text-emerald-400">
@@ -208,7 +240,7 @@ export default function WorkspacePage() {
                 <Link href="/login" className="underline">
                   Inicia sesión
                 </Link>{" "}
-                para cotizar con tu catálogo real de Supabase.
+                para cotizar con tu catálogo real.
               </div>
             )}
 
@@ -229,66 +261,147 @@ export default function WorkspacePage() {
             </div>
           </div>
 
-          {/* Guardar Proyecto en Supabase */}
-          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 space-y-2">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Guardar en Base de Datos
-            </label>
-            <input
-              type="text"
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              placeholder="Nombre del cliente"
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500"
-            />
-            <button
-              onClick={handleSaveProject}
-              disabled={saving}
-              className="w-full rounded-lg bg-emerald-500 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
-            >
-              {saving ? "Guardando..." : "Guardar Proyecto en Supabase"}
-            </button>
-            {saveMessage && (
-              <div className="text-xs text-sky-300">{saveMessage}</div>
-            )}
+          {/* Espacio y Botones de Crear Módulos */}
+          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Pared ({displayUnit})
+              </span>
+              <input
+                type="number"
+                step={stepValue}
+                value={toDisplay(wallLengthMm)}
+                onChange={(e) => updateWallLength(toMm(Number(e.target.value)))}
+                className="w-24 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => addModule("LOWER")}
+                className="rounded-lg bg-sky-500/20 border border-sky-500/40 px-2 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/30"
+              >
+                + Módulo Bajo
+              </button>
+              <button
+                onClick={() => addModule("UPPER")}
+                className="rounded-lg bg-indigo-500/20 border border-indigo-500/40 px-2 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/30"
+              >
+                + Módulo Aéreo
+              </button>
+            </div>
           </div>
 
-          {/* Alerta de Candados de Carpintería */}
+          {/* Alerta de Candados */}
           {validationAlert && (
             <div className="rounded-lg border border-rose-500/50 bg-rose-950/60 p-3 text-xs text-rose-200">
               ⚠️ {validationAlert}
             </div>
           )}
 
-          {/* Inspector del Módulo Seleccionado */}
+          {/* Inspector Editable del Módulo Seleccionado */}
           <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Módulo Seleccionado
-            </h2>
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Módulo Seleccionado
+              </h2>
+              {selectedModule && (
+                <button
+                  onClick={() => removeModule(selectedModule.id)}
+                  className="text-xs text-rose-400 hover:text-rose-300"
+                >
+                  Eliminar
+                </button>
+              )}
+            </div>
 
             {selectedModule ? (
               <div className="mt-3 space-y-3">
                 <div className="text-sm font-bold text-sky-400">
                   {selectedModule.id} ({selectedModule.zone})
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                  <div className="rounded bg-slate-900 p-2">
-                    <div className="text-slate-500">Ancho</div>
-                    <div className="font-semibold">{selectedModule.dimensions.width} mm</div>
+
+                {/* Medidas editables en cm o mm */}
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div>
+                    <label className="text-[11px] text-slate-500">Ancho ({displayUnit})</label>
+                    <input
+                      type="number"
+                      step={stepValue}
+                      value={toDisplay(selectedModule.dimensions.width)}
+                      onChange={(e) =>
+                        updateModuleDimensions(selectedModule.id, {
+                          width: toMm(Number(e.target.value)),
+                        })
+                      }
+                      className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
+                    />
                   </div>
-                  <div className="rounded bg-slate-900 p-2">
-                    <div className="text-slate-500">Alto</div>
-                    <div className="font-semibold">{selectedModule.dimensions.height} mm</div>
+                  <div>
+                    <label className="text-[11px] text-slate-500">Alto ({displayUnit})</label>
+                    <input
+                      type="number"
+                      step={stepValue}
+                      value={toDisplay(selectedModule.dimensions.height)}
+                      onChange={(e) =>
+                        updateModuleDimensions(selectedModule.id, {
+                          height: toMm(Number(e.target.value)),
+                        })
+                      }
+                      className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
+                    />
                   </div>
-                  <div className="rounded bg-slate-900 p-2">
-                    <div className="text-slate-500">Prof.</div>
-                    <div className="font-semibold">{selectedModule.dimensions.depth} mm</div>
+                  <div>
+                    <label className="text-[11px] text-slate-500">Prof. ({displayUnit})</label>
+                    <input
+                      type="number"
+                      step={stepValue}
+                      value={toDisplay(selectedModule.dimensions.depth)}
+                      onChange={(e) =>
+                        updateModuleDimensions(selectedModule.id, {
+                          depth: toMm(Number(e.target.value)),
+                        })
+                      }
+                      className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Posición X / Y editable */}
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <label className="text-[11px] text-slate-500">Posición X ({displayUnit})</label>
+                    <input
+                      type="number"
+                      step={stepValue}
+                      value={toDisplay(selectedModule.position.x)}
+                      onChange={(e) =>
+                        updateModulePosition(selectedModule.id, {
+                          x: toMm(Number(e.target.value)),
+                        })
+                      }
+                      className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-500">Altura piso Y ({displayUnit})</label>
+                    <input
+                      type="number"
+                      step={stepValue}
+                      value={toDisplay(selectedModule.position.y)}
+                      onChange={(e) =>
+                        updateModulePosition(selectedModule.id, {
+                          y: toMm(Number(e.target.value)),
+                        })
+                      }
+                      className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
+                    />
                   </div>
                 </div>
 
                 {currentFunction !== "FILLER_STRIP" && (
-                  <div className="space-y-2 pt-2">
-                    <div className="text-xs text-slate-400">Cambiar función del espacio:</div>
+                  <div className="space-y-2 pt-1">
+                    <div className="text-xs text-slate-400">Función del espacio:</div>
                     <button
                       onClick={() =>
                         updateModuleFunction(selectedModule.id, "DOORS_WITH_SHELVES")
@@ -330,9 +443,31 @@ export default function WorkspacePage() {
               </div>
             ) : (
               <p className="mt-2 text-xs text-slate-500">
-                Haz clic en cualquier módulo del 2D o 3D para editar su distribución.
+                Haz clic en cualquier módulo del 2D o 3D para editarlo.
               </p>
             )}
+          </div>
+
+          {/* Guardar Proyecto en Supabase */}
+          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 space-y-2">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Guardar en Base de Datos
+            </label>
+            <input
+              type="text"
+              value={clientName}
+              onChange={(e) => setClientName(e.target.value)}
+              placeholder="Nombre del cliente"
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+            />
+            <button
+              onClick={handleSaveProject}
+              disabled={saving}
+              className="w-full rounded-lg bg-emerald-500 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {saving ? "Guardando..." : "Guardar Proyecto en Supabase"}
+            </button>
+            {saveMessage && <div className="text-xs text-sky-300">{saveMessage}</div>}
           </div>
         </aside>
       </div>
