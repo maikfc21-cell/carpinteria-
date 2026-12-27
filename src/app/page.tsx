@@ -34,7 +34,11 @@ export default function WorkspacePage() {
   const [scanOpen, setScanOpen] = useState(false);
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"2D" | "3D" | "SPLIT">("SPLIT");
-  const [clientName, setClientName] = useState("Cliente Piloto");
+  const activeClientName = useSceneStore((s) => s.activeClientName);
+  const [clientName, setClientName] = useState(activeClientName);
+  useEffect(() => {
+    setClientName(activeClientName);
+  }, [activeClientName]);
   const [serverQuote, setServerQuote] = useState<ServerQuote | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [authWarning, setAuthWarning] = useState(false);
@@ -138,6 +142,12 @@ export default function WorkspacePage() {
             </h1>
             <p className="text-xs text-slate-400">{scene.space.name}</p>
           </div>
+          <Link
+            href="/projects"
+            className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 transition hover:border-emerald-500 hover:text-white"
+          >
+            Proyectos
+          </Link>
           <Link
             href="/catalog"
             className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 transition hover:border-sky-500 hover:text-white"

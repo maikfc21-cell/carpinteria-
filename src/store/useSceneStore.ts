@@ -127,6 +127,8 @@ interface SceneState {
   scene: SceneMaster;
   displayUnit: DisplayUnit;
   selectedModuleId: string | null;
+  activeClientName: string;
+  loadFullScene: (scene: SceneMaster, clientName: string) => void;
   validationAlert: string | null;
   moduleConfidence: Record<string, number>;
   loadScannedPlan: (
@@ -169,6 +171,16 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   scene: INITIAL_DEMO_SCENE,
   displayUnit: "cm",
   selectedModuleId: "mod_base_02",
+  activeClientName: "Cliente Piloto",
+
+  loadFullScene: (newScene, clientName) =>
+    set({
+      scene: newScene,
+      activeClientName: clientName,
+      selectedModuleId: newScene.layers.carpentry?.modules[0]?.id ?? null,
+      validationAlert: null,
+      moduleConfidence: {},
+    }),
   validationAlert: null,
   moduleConfidence: {},
 
