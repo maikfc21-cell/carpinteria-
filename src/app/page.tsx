@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { useSceneStore } from "@/store/useSceneStore";
 import { calculateLiveBom } from "@/verticals/carpentry/engine/bom";
 
@@ -15,8 +16,24 @@ const CarpentryViewer3D = dynamic(
   { ssr: false }
 );
 
+interface ServerQuote {
+  totalPriceUsd: number;
+  qualityTier: string;
+  metrics?: {
+    totalBoardM2: number;
+    hingesCount: number;
+    slidesPairs: number;
+  };
+}
+
 export default function WorkspacePage() {
   const [viewMode, setViewMode] = useState<"2D" | "3D" | "SPLIT">("SPLIT");
+  const [clientName, setClientName] = useState("Cliente Piloto");
+  const [serverQuote, setServerQuote] = useState<ServerQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [authWarning, setAuthWarning] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
   const scene = useSceneStore((s) => s.scene);
   const selectedModuleId = useSceneStore((s) => s.selectedModuleId);
@@ -26,21 +43,88 @@ export default function WorkspacePage() {
 
   const carpentry = scene.layers.carpentry;
   const qualityTier = carpentry?.global_config.quality_tier ?? "PREMIUM";
-
   const selectedModule = carpentry?.modules.find((m) => m.id === selectedModuleId);
   const currentFunction = selectedModule?.sections[0]?.function;
 
-  const bom = useMemo(() => calculateLiveBom(scene), [scene]);
+  // Fallback local instantáneo mientras responde el servidor
+  const localBom = useMemo(() => calculateLiveBom(scene), [scene]);
+
+  // Recálculo oficial en servidor (Caja Negra) con debounce de 300 ms
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setQuoteLoading(true);
+      try {
+        const res = await fetch("/api/quote/calculate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scene }),
+          signal: controller.signal,
+        });
+
+        if (res.status === 401) {
+          setAuthWarning(true);
+          setServerQuote(null);
+        } else if (res.ok) {
+          const data = (await res.json()) as ServerQuote;
+          setAuthWarning(false);
+          setServerQuote(data);
+        }
+      } catch {
+        // Ignorar abortos al cambiar rápido
+      } finally {
+        setQuoteLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [scene]);
+
+  async function handleSaveProject() {
+    setSaving(true);
+    setSaveMessage(null);
+    try {
+      const res = await fetch("/api/projects/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scene, clientName }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setSaveMessage(`Error: ${data.error ?? "No se pudo guardar"}`);
+      } else {
+        setSaveMessage(`✓ Guardado (ID: ${String(data.projectId).slice(0, 8)})`);
+      }
+    } catch {
+      setSaveMessage("Error de conexión al guardar");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const displayPrice = serverQuote ? serverQuote.totalPriceUsd : localBom.totalPriceUsd;
 
   return (
     <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
       {/* Barra Superior */}
-      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-5 py-3">
-        <div>
-          <h1 className="text-sm font-bold tracking-wide text-white">
-            DPB • Suite de Carpintería Paramétrica
-          </h1>
-          <p className="text-xs text-slate-400">{scene.space.name} • v1 Borrador</p>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-5 py-3">
+        <div className="flex items-center gap-4">
+          <div>
+            <h1 className="text-sm font-bold tracking-wide text-white">
+              DPB • Suite de Carpintería Paramétrica
+            </h1>
+            <p className="text-xs text-slate-400">{scene.space.name} • v1 Borrador</p>
+          </div>
+          <Link
+            href="/catalog"
+            className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 transition hover:border-sky-500 hover:text-white"
+          >
+            Catálogo Privado
+          </Link>
         </div>
 
         {/* Selector de Vista */}
@@ -102,34 +186,71 @@ export default function WorkspacePage() {
           )}
         </main>
 
-        {/* Panel Lateral: Presupuesto + Inspector */}
+        {/* Panel Lateral: Presupuesto + Guardar + Inspector */}
         <aside className="flex w-80 flex-col gap-4 overflow-y-auto border-l border-slate-800 bg-slate-900 p-4">
-          {/* Presupuesto en Vivo */}
+          {/* Presupuesto en Vivo (Conectado a Supabase) */}
           <div className="rounded-xl border border-emerald-500/30 bg-slate-950 p-4">
-            <div className="text-xs font-medium uppercase tracking-wider text-emerald-400">
-              Presupuesto en Vivo (Estimado)
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium uppercase tracking-wider text-emerald-400">
+                {serverQuote ? "Precio Oficial (BD)" : "Presupuesto Estimado"}
+              </span>
+              {quoteLoading && (
+                <span className="text-[11px] text-slate-400">Calculando...</span>
+              )}
             </div>
+
             <div className="mt-1 text-3xl font-extrabold text-white">
-              ${bom.totalPriceUsd.toLocaleString("en-US")} USD
+              ${displayPrice.toLocaleString("en-US")} USD
             </div>
+
+            {authWarning && (
+              <div className="mt-2 text-xs text-amber-400">
+                <Link href="/login" className="underline">
+                  Inicia sesión
+                </Link>{" "}
+                para cotizar con tu catálogo real de Supabase.
+              </div>
+            )}
+
             <div className="mt-3 space-y-1 border-t border-slate-800 pt-2 text-xs text-slate-400">
               <div className="flex justify-between">
-                <span>Tableros ({bom.carcassM2 + bom.frontsM2} m²):</span>
-                <span className="text-slate-200">${bom.boardsCost}</span>
+                <span>Tableros totales:</span>
+                <span className="text-slate-200">
+                  {serverQuote?.metrics?.totalBoardM2 ?? localBom.carcassM2 + localBom.frontsM2} m²
+                </span>
               </div>
               <div className="flex justify-between">
-                <span>Laminado Fórmica:</span>
-                <span className="text-slate-200">${bom.laminatingCost}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Herrajes ({bom.hingesCount} bis. / {bom.drawerSlidesPairs} corr.):</span>
-                <span className="text-slate-200">${bom.hardwareCost}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Mano de obra y margen:</span>
-                <span className="text-slate-200">${bom.laborAndMargin}</span>
+                <span>Bisagras / Correderas:</span>
+                <span className="text-slate-200">
+                  {serverQuote?.metrics?.hingesCount ?? localBom.hingesCount} bis. /{" "}
+                  {serverQuote?.metrics?.slidesPairs ?? localBom.drawerSlidesPairs} corr.
+                </span>
               </div>
             </div>
+          </div>
+
+          {/* Guardar Proyecto en Supabase */}
+          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 space-y-2">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Guardar en Base de Datos
+            </label>
+            <input
+              type="text"
+              value={clientName}
+              onChange={(e) => setClientName(e.target.value)}
+              placeholder="Nombre del cliente"
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+            />
+            <button
+              onClick={handleSaveProject}
+              disabled={saving}
+              className="w-full rounded-lg bg-emerald-500 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {saving ? "Guardando..." : "Guardar Proyecto en Supabase"}
+            </button>
+            {saveMessage && (
+              <div className="text-xs text-sky-300">{saveMessage}</div>
+            )}
           </div>
 
           {/* Alerta de Candados de Carpintería */}
