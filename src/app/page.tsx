@@ -6,6 +6,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useSceneStore } from "@/store/useSceneStore";
 import ScanPlanModal from "@/verticals/carpentry/components/modals/ScanPlanModal";
 import MaterialsModal from "@/verticals/carpentry/components/modals/MaterialsModal";
+import { downloadCutlistCsv } from "@/verticals/carpentry/engine/cutlist";
+import { downloadQuotePdf } from "@/verticals/carpentry/engine/pdfQuote";
 import { calculateLiveBom } from "@/verticals/carpentry/engine/bom";
 
 const CarpentryEditor2D = dynamic(
@@ -484,6 +486,27 @@ export default function WorkspacePage() {
               {saving ? "Guardando..." : "Guardar Proyecto en Supabase"}
             </button>
             {saveMessage && <div className="text-xs text-sky-300">{saveMessage}</div>}
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
+              <button
+                onClick={() =>
+                  downloadQuotePdf({
+                    scene,
+                    clientName,
+                    totalPriceUsd: displayPrice,
+                    displayUnit,
+                  })
+                }
+                className="rounded-lg border border-sky-500/40 bg-sky-500/15 py-2 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25"
+              >
+                📄 PDF Presupuesto
+              </button>
+              <button
+                onClick={() => downloadCutlistCsv(scene, clientName)}
+                className="rounded-lg border border-amber-500/40 bg-amber-500/15 py-2 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25"
+              >
+                📐 Despiece CSV
+              </button>
+            </div>
           </div>
         </aside>
       </div>
