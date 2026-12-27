@@ -132,6 +132,14 @@ interface SceneState {
   selectModule: (moduleId: string | null) => void;
   clearAlert: () => void;
   setQualityTier: (tier: QualityTier) => void;
+  updateGlobalConfig: (config: {
+    carcassThickness?: 15 | 18;
+    carcassMaterialId?: string;
+    frontsThickness?: 15 | 18;
+    frontsFinishType?: "MELAMINE" | "FORMICA" | "VENEER";
+    frontsFaces?: 1 | 2;
+    backThickness?: 5 | 6;
+  }) => void;
   updateWallLength: (lengthMm: number) => void;
   addModule: (zone: "LOWER" | "UPPER") => void;
   removeModule: (moduleId: string) => void;
@@ -176,6 +184,44 @@ export const useSceneStore = create<SceneState>((set, get) => ({
               global_config: {
                 ...state.scene.layers.carpentry.global_config,
                 quality_tier: tier,
+              },
+            },
+          },
+        },
+      };
+    }),
+
+  updateGlobalConfig: (cfg) =>
+    set((state) => {
+      const carpentry = state.scene.layers.carpentry;
+      if (!carpentry) return state;
+      const g = carpentry.global_config;
+      return {
+        scene: {
+          ...state.scene,
+          layers: {
+            ...state.scene.layers,
+            carpentry: {
+              ...carpentry,
+              global_config: {
+                ...g,
+                carcass: {
+                  material_id: cfg.carcassMaterialId ?? g.carcass.material_id,
+                  thickness_mm: cfg.carcassThickness ?? g.carcass.thickness_mm,
+                },
+                fronts: {
+                  ...g.fronts,
+                  thickness_mm: cfg.frontsThickness ?? g.fronts.thickness_mm,
+                  finish: {
+                    ...g.fronts.finish,
+                    type: cfg.frontsFinishType ?? g.fronts.finish.type,
+                    faces: cfg.frontsFaces ?? g.fronts.finish.faces,
+                  },
+                },
+                back_panel: {
+                  ...g.back_panel,
+                  thickness_mm: cfg.backThickness ?? g.back_panel.thickness_mm,
+                },
               },
             },
           },

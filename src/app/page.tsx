@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSceneStore } from "@/store/useSceneStore";
+import MaterialsModal from "@/verticals/carpentry/components/modals/MaterialsModal";
 import { calculateLiveBom } from "@/verticals/carpentry/engine/bom";
 
 const CarpentryEditor2D = dynamic(
@@ -27,6 +28,7 @@ interface ServerQuote {
 }
 
 export default function WorkspacePage() {
+  const [materialsOpen, setMaterialsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"2D" | "3D" | "SPLIT">("SPLIT");
   const [clientName, setClientName] = useState("Cliente Piloto");
   const [serverQuote, setServerQuote] = useState<ServerQuote | null>(null);
@@ -138,6 +140,12 @@ export default function WorkspacePage() {
           >
             Catálogo Privado
           </Link>
+          <button
+            onClick={() => setMaterialsOpen(true)}
+            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20"
+          >
+            Materiales ({carpentry?.global_config.fronts.finish.type ?? "FORMICA"})
+          </button>
         </div>
 
         {/* Controles Centrales: Vista + Unidades */}
@@ -471,6 +479,7 @@ export default function WorkspacePage() {
           </div>
         </aside>
       </div>
+      <MaterialsModal open={materialsOpen} onClose={() => setMaterialsOpen(false)} />
     </div>
   );
 }
