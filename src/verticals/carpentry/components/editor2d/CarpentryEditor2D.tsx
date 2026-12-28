@@ -22,6 +22,7 @@ export default function CarpentryEditor2D() {
   const displayUnit = useSceneStore((s) => s.displayUnit);
   const selectedModuleId = useSceneStore((s) => s.selectedModuleId);
   const moduleConfidence = useSceneStore((s) => s.moduleConfidence);
+  const moduleShelfPositions = useSceneStore((s) => s.moduleShelfPositions);
   const selectModule = useSceneStore((s) => s.selectModule);
   const updateModulePosition = useSceneStore((s) => s.updateModulePosition);
 
@@ -186,8 +187,12 @@ export default function CarpentryEditor2D() {
                 )}
 
                 {fn === "OPEN_SHELVES" &&
-                  Array.from({ length: section?.config?.shelf_count ?? 2 }).map((_, idx, arr) => {
-                    const shelfY = ((idx + 1) * h) / (arr.length + 1);
+                  (moduleShelfPositions[mod.id] ??
+                    Array.from({ length: section?.config?.shelf_count ?? 2 }, (_, i) =>
+                      ((i + 1) * 100) / ((section?.config?.shelf_count ?? 2) + 1)
+                    )
+                  ).map((pct, idx) => {
+                    const shelfY = h - (pct / 100) * h;
                     return (
                       <Line
                         key={idx}

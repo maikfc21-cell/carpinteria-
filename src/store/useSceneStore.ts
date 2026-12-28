@@ -7,7 +7,24 @@ import type {
 } from "@/verticals/carpentry/schemas/scene.schema";
 
 export type DisplayUnit = "cm" | "mm";
-export type LedMode = "NONE" | "UNDER" | "INTERIOR" | "BOTH";
+export type LedFace = "BOTTOM" | "TOP" | "LEFT" | "RIGHT" | "INTERIOR";
+export type LedOrientation = "HORIZONTAL" | "VERTICAL";
+export type PlinthWood = "PINO" | "CEDRO";
+
+export interface PlinthConfig {
+  enabled: boolean;
+  wood: PlinthWood;
+  heightMm: number;
+  laminatedWithFormica: boolean;
+}
+
+export interface LedStrip {
+  id: string;
+  face: LedFace;
+  orientation: LedOrientation; // Usado en INTERIOR (Horizontal o Vertical)
+  depthPct: number;            // 5% (Pared/Fondo) a 95% (Frente/Puerta)
+  posPct: number;              // En INTERIOR: altura (Horizontal) o posición izq-der (Vertical)
+}
 
 export const INITIAL_DEMO_SCENE: SceneMaster = {
   schema_version: "1.0.0",
@@ -132,12 +149,19 @@ interface SceneState {
   validationAlert: string | null;
   moduleConfidence: Record<string, number>;
   doorsOpen: boolean;
-  moduleLed: Record<string, LedMode>;
+  moduleLed: Record<string, LedStrip[]>;
+  moduleShelfPositions: Record<string, number[]>;
+  plinthConfig: PlinthConfig;
+  updatePlinthConfig: (patch: Partial<PlinthConfig>) => void;
+  setModuleShelfCount: (moduleId: string, count: number) => void;
+  updateShelfPosition: (moduleId: string, shelfIndex: number, heightPct: number) => void;
   setDisplayUnit: (unit: DisplayUnit) => void;
   selectModule: (moduleId: string | null) => void;
   clearAlert: () => void;
   toggleDoorsOpen: () => void;
-  setModuleLed: (moduleId: string, mode: LedMode) => void;
+  addModuleLed: (moduleId: string, face: LedFace) => void;
+  updateModuleLed: (moduleId: string, stripId: string, patch: Partial<LedStrip>) => void;
+  removeModuleLed: (moduleId: string, stripId: string) => void;
   setQualityTier: (tier: QualityTier) => void;
   updateGlobalConfig: (config: {
     carcassThickness?: 15 | 18;
@@ -180,7 +204,18 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   validationAlert: null,
   moduleConfidence: {},
   doorsOpen: false,
-  moduleLed: { mod_upper_01: "UNDER" },
+  moduleShelfPositions: {},
+  plinthConfig: {
+    enabled: true,
+    wood: "PINO",
+    heightMm: 100,
+    laminatedWithFormica: true,
+  },
+  moduleLed: {
+    mod_upper_01: [
+      { id: "led_demo_1", face: "BOTTOM", orientation: "HORIZONTAL", depthPct: 80, posPct: 95 },
+    ],
+  },
 
   setDisplayUnit: (unit) => set({ displayUnit: unit }),
 
@@ -191,10 +226,156 @@ export const useSceneStore = create<SceneState>((set, get) => ({
 
   toggleDoorsOpen: () => set((s) => ({ doorsOpen: !s.doorsOpen })),
 
-  setModuleLed: (moduleId, mode) =>
+  addModuleLed: (moduleId, face) =>
+    set((s) => {
+      const existing = s.moduleLed[moduleId] ?? [];
+      const sameFaceCount = existing.filter((l) => l.face === face).length;
+      // Si agregas una 2da tira en la misma cara, la ubica en el extremo opuesto (ej. 15% pared vs 85% frente)
+      const defaultDepth = sameFaceCount % 2 === 0 ? 82 : 15;
+      const defaultPos = sameFaceCount % 2 === 0 ? 94 : 50;
+
+      const newStrip: LedStrip = {
+        id: `led_${Date.now().toString().slice(-5)}_${Math.floor(Math.random() * 99)}`,
+        face,
+        orientation: "HORIZONTAL",
+        depthPct: defaultDepth,
+        posPct: defaultPos,
+      };
+      return {
+        moduleLed: {
+          ...s.moduleLed,
+          [moduleId]: [...existing, newStrip],
+        },
+      };
+    }),
+
+  updateModuleLed: (moduleId, stripId, patch) =>
     set((s) => ({
-      moduleLed: { ...s.moduleLed, [moduleId]: mode },
+      moduleLed: {
+        ...s.moduleLed,
+        [moduleId]: (s.moduleLed[moduleId] ?? []).map((strip) =>
+          strip.id === stripId ? { ...strip, ...patch } : strip
+        ),
+      },
     })),
+
+  removeModuleLed: (moduleId, stripId) =>
+    set((s) => ({
+      moduleLed: {
+        ...s.moduleLed,
+        [moduleId]: (s.moduleLed[moduleId] ?? []).filter((strip) => strip.id !== stripId),
+      },
+    })),
+
+  updatePlinthConfig: (patch) =>
+    set((state) => {
+      const nextPlinth: PlinthConfig = { ...state.plinthConfig, ...patch };
+      const carpentry = state.scene.layers.carpentry;
+      if (!carpentry) return { plinthConfig: nextPlinth };
+
+      const targetY = nextPlinth.enabled ? nextPlinth.heightMm : 0;
+      const updatedModules = carpentry.modules.map((mod) =>
+        mod.zone === "LOWER"
+          ? { ...mod, position: { ...mod.position, y: targetY } }
+          : mod
+      );
+
+      return {
+        plinthConfig: nextPlinth,
+        scene: {
+          ...state.scene,
+          layers: {
+            ...state.scene.layers,
+            carpentry: {
+              ...carpentry,
+              global_config: {
+                ...carpentry.global_config,
+                plinth: {
+                  ...carpentry.global_config.plinth,
+                  height_mm: targetY,
+                },
+              },
+              modules: updatedModules,
+            },
+          },
+        },
+      };
+    }),
+
+  setModuleShelfCount: (moduleId, count) =>
+    set((state) => {
+      const carpentry = state.scene.layers.carpentry;
+      if (!carpentry) return state;
+      const safeCount = Math.max(0, Math.min(8, Math.round(count)));
+
+      // Distribución uniforme inicial según la cantidad elegida
+      const evenPositions = Array.from({ length: safeCount }, (_, i) =>
+        Math.round(((i + 1) * 100) / (safeCount + 1))
+      );
+
+      const updatedModules = carpentry.modules.map((mod) => {
+        if (mod.id !== moduleId) return mod;
+        const sec = mod.sections[0];
+        if (!sec) return mod;
+        if (sec.function !== "DOORS_WITH_SHELVES" && sec.function !== "OPEN_SHELVES") {
+          return mod;
+        }
+        return {
+          ...mod,
+          sections: [
+            {
+              ...sec,
+              config: {
+                ...sec.config,
+                shelf_count: safeCount,
+              },
+            },
+            ...mod.sections.slice(1),
+          ],
+        };
+      });
+
+      return {
+        moduleShelfPositions: {
+          ...state.moduleShelfPositions,
+          [moduleId]: evenPositions,
+        },
+        scene: {
+          ...state.scene,
+          layers: {
+            ...state.scene.layers,
+            carpentry: {
+              ...carpentry,
+              modules: updatedModules,
+            },
+          },
+        },
+      };
+    }),
+
+  updateShelfPosition: (moduleId, shelfIndex, heightPct) =>
+    set((state) => {
+      const carpentry = state.scene.layers.carpentry;
+      const mod = carpentry?.modules.find((m) => m.id === moduleId);
+      const sec = mod?.sections[0];
+      const count = sec?.config?.shelf_count ?? 1;
+
+      const current =
+        state.moduleShelfPositions[moduleId] ??
+        Array.from({ length: count }, (_, i) =>
+          Math.round(((i + 1) * 100) / (count + 1))
+        );
+
+      const clamped = Math.max(8, Math.min(92, Math.round(heightPct)));
+      const next = current.map((val, idx) => (idx === shelfIndex ? clamped : val));
+
+      return {
+        moduleShelfPositions: {
+          ...state.moduleShelfPositions,
+          [moduleId]: next,
+        },
+      };
+    }),
 
   setQualityTier: (tier) =>
     set((state) => {

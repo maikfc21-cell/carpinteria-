@@ -61,6 +61,9 @@ export default function WorkspacePage() {
   const updateModuleDimensions = useSceneStore((s) => s.updateModuleDimensions);
   const updateModulePosition = useSceneStore((s) => s.updateModulePosition);
   const updateModuleFunction = useSceneStore((s) => s.updateModuleFunction);
+  const moduleShelfPositions = useSceneStore((s) => s.moduleShelfPositions);
+  const setModuleShelfCount = useSceneStore((s) => s.setModuleShelfCount);
+  const updateShelfPosition = useSceneStore((s) => s.updateShelfPosition);
 
   const carpentry = scene.layers.carpentry;
   const qualityTier = carpentry?.global_config.quality_tier ?? "PREMIUM";
@@ -510,6 +513,91 @@ export default function WorkspacePage() {
                     </button>
                   </div>
                 )}
+                {(currentFunction === "DOORS_WITH_SHELVES" ||
+                  currentFunction === "OPEN_SHELVES") && (() => {
+                  const sec = selectedModule.sections[0];
+                  const shelfCount =
+                    sec?.config?.shelf_count ??
+                    (currentFunction === "OPEN_SHELVES" ? 2 : 1);
+                  const positions =
+                    moduleShelfPositions[selectedModule.id] ??
+                    Array.from({ length: shelfCount }, (_, i) =>
+                      Math.round(((i + 1) * 100) / (shelfCount + 1))
+                    );
+
+                  return (
+                    <div className="mt-3 space-y-2 rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-300">
+                          Entrepaños ({shelfCount})
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => setModuleShelfCount(selectedModule.id, 0)}
+                            className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-rose-300 hover:border-rose-500"
+                            title="Quitar todos para objetos grandes"
+                          >
+                            Vaciar (0)
+                          </button>
+                          <button
+                            onClick={() =>
+                              setModuleShelfCount(selectedModule.id, shelfCount - 1)
+                            }
+                            className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-slate-200 hover:border-sky-500"
+                          >
+                            −
+                          </button>
+                          <button
+                            onClick={() =>
+                              setModuleShelfCount(selectedModule.id, shelfCount + 1)
+                            }
+                            className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-slate-200 hover:border-sky-500"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
+                      {positions.length === 0 ? (
+                        <div className="text-[11px] text-slate-500">
+                          Espacio libre completo (sin entrepaños).
+                        </div>
+                      ) : (
+                        <div className="space-y-2 pt-1">
+                          {positions.map((pct, idx) => {
+                            const heightMm = Math.round(
+                              (pct / 100) * selectedModule.dimensions.height
+                            );
+                            return (
+                              <div key={idx} className="space-y-0.5">
+                                <div className="flex justify-between text-[11px] text-slate-400">
+                                  <span>Entrepaño #{idx + 1}</span>
+                                  <span className="font-semibold text-sky-300">
+                                    a {toDisplay(heightMm)} {displayUnit} del piso
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={8}
+                                  max={92}
+                                  value={pct}
+                                  onChange={(e) =>
+                                    updateShelfPosition(
+                                      selectedModule.id,
+                                      idx,
+                                      Number(e.target.value)
+                                    )
+                                  }
+                                  className="w-full accent-sky-500"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             ) : (
               <p className="mt-2 text-xs text-slate-500">
