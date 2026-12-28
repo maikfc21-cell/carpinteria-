@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSceneStore } from "@/store/useSceneStore";
+import Viewer3DModal from "@/verticals/carpentry/components/modals/Viewer3DModal";
 import ScanPlanModal from "@/verticals/carpentry/components/modals/ScanPlanModal";
 import MaterialsModal from "@/verticals/carpentry/components/modals/MaterialsModal";
 import { downloadCutlistCsv } from "@/verticals/carpentry/engine/cutlist";
@@ -31,6 +32,7 @@ interface ServerQuote {
 }
 
 export default function WorkspacePage() {
+  const [viewer3dOpen, setViewer3dOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"2D" | "3D" | "SPLIT">("SPLIT");
@@ -51,6 +53,7 @@ export default function WorkspacePage() {
   const validationAlert = useSceneStore((s) => s.validationAlert);
 
   const setDisplayUnit = useSceneStore((s) => s.setDisplayUnit);
+  const selectModule = useSceneStore((s) => s.selectModule);
   const setQualityTier = useSceneStore((s) => s.setQualityTier);
   const updateWallLength = useSceneStore((s) => s.updateWallLength);
   const addModule = useSceneStore((s) => s.addModule);
@@ -70,6 +73,38 @@ export default function WorkspacePage() {
     displayUnit === "cm" ? Number((mm / 10).toFixed(1)) : Math.round(mm);
   const toMm = (val: number) => (displayUnit === "cm" ? val * 10 : val);
   const stepValue = displayUnit === "cm" ? 0.5 : 5;
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (viewer3dOpen || scanOpen || materialsOpen) return;
+      if (!selectedModule) return;
+
+      const step = e.shiftKey ? 50 : 10; // 5 cm con Shift, 1 cm normal
+      const maxX = Math.max(0, wallLengthMm - selectedModule.dimensions.width);
+      const maxY = Math.max(0, scene.space.ceiling_height - selectedModule.dimensions.height);
+
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        updateModulePosition(selectedModule.id, { x: Math.max(0, selectedModule.position.x - step) });
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        updateModulePosition(selectedModule.id, { x: Math.min(maxX, selectedModule.position.x + step) });
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        updateModulePosition(selectedModule.id, { y: Math.min(maxY, selectedModule.position.y + step) });
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        updateModulePosition(selectedModule.id, { y: Math.max(0, selectedModule.position.y - step) });
+      } else if (e.key === "Escape") {
+        selectModule(null);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedModule, wallLengthMm, scene.space.ceiling_height, viewer3dOpen, scanOpen, materialsOpen, updateModulePosition, selectModule]);
 
   const localBom = useMemo(() => calculateLiveBom(scene), [scene]);
 
@@ -185,6 +220,13 @@ export default function WorkspacePage() {
               </button>
             ))}
           </div>
+
+          <button
+            onClick={() => setViewer3dOpen(true)}
+            className="rounded-lg border border-sky-500/50 bg-sky-500/20 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500 hover:text-slate-950"
+          >
+            🔍 3D Pantalla Completa
+          </button>
 
           {/* Selector de Unidades: cm / mm */}
           <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-1 text-xs">
@@ -522,6 +564,12 @@ export default function WorkspacePage() {
       </div>
       <MaterialsModal open={materialsOpen} onClose={() => setMaterialsOpen(false)} />
       <ScanPlanModal open={scanOpen} onClose={() => setScanOpen(false)} />
+      <Viewer3DModal
+        open={viewer3dOpen}
+        onClose={() => setViewer3dOpen(false)}
+        displayPrice={displayPrice}
+        onOpenMaterials={() => setMaterialsOpen(true)}
+      />
     </div>
   );
 }

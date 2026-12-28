@@ -7,6 +7,7 @@ import type {
 } from "@/verticals/carpentry/schemas/scene.schema";
 
 export type DisplayUnit = "cm" | "mm";
+export type LedMode = "NONE" | "UNDER" | "INTERIOR" | "BOTH";
 
 export const INITIAL_DEMO_SCENE: SceneMaster = {
   schema_version: "1.0.0",
@@ -128,18 +129,15 @@ interface SceneState {
   displayUnit: DisplayUnit;
   selectedModuleId: string | null;
   activeClientName: string;
-  loadFullScene: (scene: SceneMaster, clientName: string) => void;
   validationAlert: string | null;
   moduleConfidence: Record<string, number>;
-  loadScannedPlan: (
-    wallLengthMm: number,
-    modules: CarpentryModule[],
-    confidenceMap: Record<string, number>,
-    spaceName?: string
-  ) => void;
+  doorsOpen: boolean;
+  moduleLed: Record<string, LedMode>;
   setDisplayUnit: (unit: DisplayUnit) => void;
   selectModule: (moduleId: string | null) => void;
   clearAlert: () => void;
+  toggleDoorsOpen: () => void;
+  setModuleLed: (moduleId: string, mode: LedMode) => void;
   setQualityTier: (tier: QualityTier) => void;
   updateGlobalConfig: (config: {
     carcassThickness?: 15 | 18;
@@ -165,6 +163,13 @@ interface SceneState {
     newFunction: SectionFunction,
     count?: number
   ) => void;
+  loadScannedPlan: (
+    wallLengthMm: number,
+    modules: CarpentryModule[],
+    confidenceMap: Record<string, number>,
+    spaceName?: string
+  ) => void;
+  loadFullScene: (scene: SceneMaster, clientName: string) => void;
 }
 
 export const useSceneStore = create<SceneState>((set, get) => ({
@@ -172,47 +177,10 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   displayUnit: "cm",
   selectedModuleId: "mod_base_02",
   activeClientName: "Cliente Piloto",
-
-  loadFullScene: (newScene, clientName) =>
-    set({
-      scene: newScene,
-      activeClientName: clientName,
-      selectedModuleId: newScene.layers.carpentry?.modules[0]?.id ?? null,
-      validationAlert: null,
-      moduleConfidence: {},
-    }),
   validationAlert: null,
   moduleConfidence: {},
-
-  loadScannedPlan: (wallLengthMm, modules, confidenceMap, spaceName) =>
-    set((state) => {
-      const carpentry = state.scene.layers.carpentry;
-      const firstWall = state.scene.space.walls[0];
-      if (!carpentry || !firstWall) return state;
-      return {
-        selectedModuleId: modules[0]?.id ?? null,
-        validationAlert: null,
-        moduleConfidence: confidenceMap,
-        scene: {
-          ...state.scene,
-          space: {
-            ...state.scene.space,
-            name: spaceName ?? "Plano Escaneado (IA)",
-            walls: [
-              { ...firstWall, length: Math.max(1000, Math.round(wallLengthMm)) },
-              ...state.scene.space.walls.slice(1),
-            ],
-          },
-          layers: {
-            ...state.scene.layers,
-            carpentry: {
-              ...carpentry,
-              modules,
-            },
-          },
-        },
-      };
-    }),
+  doorsOpen: false,
+  moduleLed: { mod_upper_01: "UNDER" },
 
   setDisplayUnit: (unit) => set({ displayUnit: unit }),
 
@@ -220,6 +188,13 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     set({ selectedModuleId: moduleId, validationAlert: null }),
 
   clearAlert: () => set({ validationAlert: null }),
+
+  toggleDoorsOpen: () => set((s) => ({ doorsOpen: !s.doorsOpen })),
+
+  setModuleLed: (moduleId, mode) =>
+    set((s) => ({
+      moduleLed: { ...s.moduleLed, [moduleId]: mode },
+    })),
 
   setQualityTier: (tier) =>
     set((state) => {
@@ -303,11 +278,10 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       const carpentry = state.scene.layers.carpentry;
       if (!carpentry) return state;
 
-      // Calcular posición X al final de los módulos existentes en esa misma zona
       const sameZone = carpentry.modules.filter((m) => m.zone === zone);
       const nextX = sameZone.reduce(
         (max, m) => Math.max(max, m.position.x + m.dimensions.width),
-        zone === "LOWER" ? 50 : 50
+        50
       );
 
       const newId = `mod_${zone.toLowerCase()}_${Date.now().toString().slice(-4)}`;
@@ -514,9 +488,8 @@ export const useSceneStore = create<SceneState>((set, get) => ({
         newFunction === "DRAWERS"
           ? {
               count: drawerCount,
-              heights_ratio: Array.from(
-                { length: drawerCount },
-                () => Number((1 / drawerCount).toFixed(2))
+              heights_ratio: Array.from({ length: drawerCount }, () =>
+                Number((1 / drawerCount).toFixed(2))
               ),
               slide_type: "AUTO_FROM_QUALITY_TIER",
             }
@@ -558,4 +531,45 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       },
     });
   },
+
+  loadScannedPlan: (wallLengthMm, modules, confidenceMap, spaceName) =>
+    set((state) => {
+      const carpentry = state.scene.layers.carpentry;
+      const firstWall = state.scene.space.walls[0];
+      if (!carpentry || !firstWall) return state;
+      return {
+        selectedModuleId: modules[0]?.id ?? null,
+        validationAlert: null,
+        moduleConfidence: confidenceMap,
+        moduleLed: {},
+        scene: {
+          ...state.scene,
+          space: {
+            ...state.scene.space,
+            name: spaceName ?? "Plano Escaneado (IA)",
+            walls: [
+              { ...firstWall, length: Math.max(1000, Math.round(wallLengthMm)) },
+              ...state.scene.space.walls.slice(1),
+            ],
+          },
+          layers: {
+            ...state.scene.layers,
+            carpentry: {
+              ...carpentry,
+              modules,
+            },
+          },
+        },
+      };
+    }),
+
+  loadFullScene: (newScene, clientName) =>
+    set({
+      scene: newScene,
+      activeClientName: clientName,
+      selectedModuleId: newScene.layers.carpentry?.modules[0]?.id ?? null,
+      validationAlert: null,
+      moduleConfidence: {},
+      moduleLed: {},
+    }),
 }));

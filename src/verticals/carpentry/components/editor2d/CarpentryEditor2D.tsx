@@ -3,9 +3,11 @@
 import { Group, Layer, Line, Rect, Stage, Text } from "react-konva";
 import { useSceneStore } from "@/store/useSceneStore";
 
-const SCALE = 0.2; // 1 mm = 0.2 px (permite ver hasta ~3 metros cómodamente)
+const SCALE = 0.2; // 1 mm = 0.2 px
 const PADDING_X = 35;
 const FLOOR_Y = 480;
+const SNAP_THRESHOLD_MM = 20; // Imán de 2 cm contra vecinos
+const GRID_STEP_MM = 10; // Cuadrícula de 1 cm
 
 function formatUnit(mm: number, unit: "cm" | "mm") {
   if (unit === "cm") {
@@ -21,6 +23,7 @@ export default function CarpentryEditor2D() {
   const selectedModuleId = useSceneStore((s) => s.selectedModuleId);
   const moduleConfidence = useSceneStore((s) => s.moduleConfidence);
   const selectModule = useSceneStore((s) => s.selectModule);
+  const updateModulePosition = useSceneStore((s) => s.updateModulePosition);
 
   const carpentry = scene.layers.carpentry;
   if (!carpentry) return null;
@@ -28,13 +31,41 @@ export default function CarpentryEditor2D() {
   const wallLengthMm = scene.space.walls[0]?.length ?? 2600;
   const wallWidthPx = wallLengthMm * SCALE;
 
+  function snapXWithMagnet(
+    modId: string,
+    zone: string,
+    widthMm: number,
+    rawMm: number
+  ): number {
+    const clamped = Math.max(0, Math.min(wallLengthMm - widthMm, rawMm));
+    const neighbors = carpentry!.modules.filter(
+      (m) => m.id !== modId && m.zone === zone
+    );
+
+    // 1. Imán contra bordes de módulos vecinos de la misma zona
+    for (const n of neighbors) {
+      const rightEdge = n.position.x + n.dimensions.width;
+      const leftEdge = n.position.x - widthMm;
+
+      if (Math.abs(clamped - rightEdge) <= SNAP_THRESHOLD_MM) {
+        return Math.max(0, Math.min(wallLengthMm - widthMm, rightEdge));
+      }
+      if (Math.abs(clamped - leftEdge) <= SNAP_THRESHOLD_MM) {
+        return Math.max(0, Math.min(wallLengthMm - widthMm, leftEdge));
+      }
+    }
+
+    // 2. Si no hay vecino cerca, redondear a cuadrícula de 1 cm (10 mm)
+    return Math.round(clamped / GRID_STEP_MM) * GRID_STEP_MM;
+  }
+
   return (
     <div className="flex h-full w-full flex-col items-center justify-center overflow-auto bg-slate-950 p-4">
       <div className="mb-2 flex w-full max-w-[700px] items-center justify-between text-xs text-slate-400">
         <span>
           Alzado Frontal 2D • Pared: {formatUnit(wallLengthMm, displayUnit)}
         </span>
-        <span>Haz clic en un módulo para editarlo</span>
+        <span>Arrastra ←/→ con imán • Flechas ↑↓←→ (Shift = 5 cm)</span>
       </div>
 
       <Stage
@@ -75,6 +106,27 @@ export default function CarpentryEditor2D() {
                 key={mod.id}
                 x={x}
                 y={y}
+                draggable
+                dragBoundFunc={(pos) => {
+                  const minX = PADDING_X;
+                  const maxX = PADDING_X + Math.max(0, wallLengthMm - mod.dimensions.width) * SCALE;
+                  return {
+                    x: Math.max(minX, Math.min(maxX, pos.x)),
+                    y, // Bloquea el eje Y al arrastrar (se sube/baja con ↑/↓)
+                  };
+                }}
+                onDragStart={() => selectModule(mod.id)}
+                onDragEnd={(e) => {
+                  const rawMm = (e.target.x() - PADDING_X) / SCALE;
+                  const snappedMm = snapXWithMagnet(
+                    mod.id,
+                    mod.zone,
+                    mod.dimensions.width,
+                    rawMm
+                  );
+                  e.target.x(PADDING_X + snappedMm * SCALE);
+                  updateModulePosition(mod.id, { x: snappedMm });
+                }}
                 onClick={() => selectModule(mod.id)}
                 onTap={() => selectModule(mod.id)}
               >
