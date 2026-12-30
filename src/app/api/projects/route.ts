@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/core/supabase/server";
 import { createAdminClient } from "@/core/supabase/admin";
 
+export { POST } from "./save/route";
+
 export async function GET() {
   const supabase = await createClient();
   const {
@@ -31,14 +33,19 @@ export async function GET() {
       id,
       client_name,
       status,
+      share_token,
       created_at,
       spaces (
         id,
         name,
+        active_version_id,
         space_versions!space_id (
           id,
           version_number,
           scene_json,
+          is_locked,
+          approved_at,
+          approved_by_name,
           created_at
         )
       )

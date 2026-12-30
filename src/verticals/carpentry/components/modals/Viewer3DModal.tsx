@@ -28,15 +28,19 @@ export default function Viewer3DModal({
   displayPrice,
   extrasBreakdown,
   onOpenMaterials,
+  initialTab,
 }: {
   open: boolean;
   onClose: () => void;
   displayPrice: number;
   extrasBreakdown?: ExtrasPricingSummary | null;
   onOpenMaterials: () => void;
+  initialTab?: "LED" | "SHELVES" | "PLINTH";
 }) {
   const [mounted, setMounted] = useState(false);
-  const [activeTab, setActiveTab] = useState<"LED" | "SHELVES" | "PLINTH">("SHELVES");
+  const [activeTab, setActiveTab] = useState<"LED" | "SHELVES" | "PLINTH">(
+    initialTab ?? "SHELVES"
+  );
 
   const scene = useSceneStore((s) => s.scene);
   const displayUnit = useSceneStore((s) => s.displayUnit);
@@ -96,6 +100,12 @@ export default function Viewer3DModal({
   }, []);
 
   useEffect(() => {
+    if (open && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [open, initialTab]);
+
+  useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -144,235 +154,120 @@ export default function Viewer3DModal({
 
   return createPortal(
     <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 9999,
-        backgroundColor: "rgba(2, 6, 23, 0.88)",
-        backdropFilter: "blur(6px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "16px",
-      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/90 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        style={{
-          width: "96vw",
-          height: "94vh",
-          display: "flex",
-          flexDirection: "column",
-          backgroundColor: "#020617",
-          border: "1px solid #334155",
-          borderRadius: "16px",
-          overflow: "hidden",
-          boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.75)",
-        }}
+        className="flex h-[94vh] w-[96vw] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Barra Superior */}
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-            padding: "12px 20px",
-            backgroundColor: "#0f172a",
-            borderBottom: "1px solid #1e293b",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-900 px-5 py-3">
+          <div className="flex items-center gap-3.5">
             <div>
-              <div style={{ fontSize: "14px", fontWeight: 700, color: "#ffffff" }}>
+              <div className="text-sm font-bold text-white">
                 Vista 3D Detallada • {scene.space.name}
               </div>
-              <div style={{ fontSize: "11px", color: "#94a3b8" }}>
+              <div className="text-[11px] text-zinc-400">
                 {ledPricing.totalLedUsd > 0
                   ? `${ledPricing.stripCount} tira(s) LED (${ledPricing.linearMeters} ml + riel + ~${ledPricing.laborExtraPct}% MO): +$${ledPricing.totalLedUsd} USD`
                   : "Haz clic en un módulo para ajustar entrepaños o luces LED en vivo"}
               </div>
             </div>
 
-            <div
-              style={{
-                padding: "6px 12px",
-                borderRadius: "8px",
-                backgroundColor: "rgba(6, 78, 59, 0.5)",
-                border: "1px solid rgba(16, 185, 129, 0.4)",
-              }}
-            >
-              <span style={{ fontSize: "11px", color: "#34d399", marginRight: "6px" }}>
+            <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5">
+              <span className="mr-1.5 text-[11px] font-medium text-emerald-400">
                 TOTAL:
               </span>
-              <span style={{ fontSize: "14px", fontWeight: 800, color: "#ffffff" }}>
+              <span className="text-sm font-extrabold text-white">
                 ${finalPriceWithLed.toLocaleString("en-US")} USD
               </span>
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={toggleDoorsOpen}
-              style={{
-                padding: "6px 12px",
-                borderRadius: "6px",
-                fontSize: "12px",
-                fontWeight: 600,
-                cursor: "pointer",
-                backgroundColor: doorsOpen ? "#38bdf8" : "rgba(56, 189, 248, 0.15)",
-                color: doorsOpen ? "#020617" : "#7dd3fc",
-                border: "1px solid rgba(56, 189, 248, 0.4)",
-              }}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                doorsOpen
+                  ? "border-emerald-400 bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
+                  : "border-zinc-700 bg-zinc-950 text-zinc-200 hover:border-zinc-500"
+              }`}
             >
               {doorsOpen ? "🚪 Cerrar Puertas" : "🚪 Abrir Puertas"}
             </button>
 
             <button
               onClick={onOpenMaterials}
-              style={{
-                padding: "6px 12px",
-                borderRadius: "6px",
-                fontSize: "12px",
-                fontWeight: 600,
-                cursor: "pointer",
-                color: "#fcd34d",
-                backgroundColor: "rgba(245, 158, 11, 0.12)",
-                border: "1px solid rgba(245, 158, 11, 0.4)",
-              }}
+              className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25"
             >
               Materiales
             </button>
 
             <button
               onClick={() => setQualityTier("STANDARD")}
-              style={{
-                padding: "6px 10px",
-                borderRadius: "6px",
-                fontSize: "12px",
-                fontWeight: 600,
-                cursor: "pointer",
-                backgroundColor: qualityTier === "STANDARD" ? "#f59e0b" : "transparent",
-                color: qualityTier === "STANDARD" ? "#020617" : "#cbd5e1",
-                border: "1px solid #334155",
-              }}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                qualityTier === "STANDARD"
+                  ? "border-amber-500 bg-amber-500 text-zinc-950"
+                  : "border-zinc-700 bg-transparent text-zinc-300 hover:border-zinc-500"
+              }`}
             >
               Estándar
             </button>
 
             <button
               onClick={() => setQualityTier("PREMIUM")}
-              style={{
-                padding: "6px 10px",
-                borderRadius: "6px",
-                fontSize: "12px",
-                fontWeight: 600,
-                cursor: "pointer",
-                backgroundColor: qualityTier === "PREMIUM" ? "#10b981" : "transparent",
-                color: qualityTier === "PREMIUM" ? "#020617" : "#cbd5e1",
-                border: "1px solid #334155",
-              }}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                qualityTier === "PREMIUM"
+                  ? "border-emerald-500 bg-emerald-500 text-zinc-950"
+                  : "border-zinc-700 bg-transparent text-zinc-300 hover:border-zinc-500"
+              }`}
             >
               ★ Premium
             </button>
 
             <button
               onClick={onClose}
-              style={{
-                marginLeft: "6px",
-                padding: "6px 14px",
-                borderRadius: "8px",
-                fontSize: "12px",
-                fontWeight: 700,
-                cursor: "pointer",
-                backgroundColor: "#ef4444",
-                color: "#ffffff",
-                border: "none",
-              }}
+              className="ml-1.5 rounded-lg bg-rose-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-rose-400"
             >
               ✕ Cerrar (Esc)
             </button>
           </div>
         </div>
 
-        {/* Barra de Herramientas del Módulo Seleccionado (Pestañas: Entrepaños / Luces LED) */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "8px",
-            padding: "10px 20px",
-            backgroundColor: "#0b1120",
-            borderBottom: "1px solid #1e293b",
-            fontSize: "12px",
-            color: "#cbd5e1",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "10px",
-            }}
-          >
+        {/* Barra de Herramientas del Módulo Seleccionado (Pestañas: Entrepaños / Luces LED / Rodapié) */}
+        <div className="flex shrink-0 flex-col gap-2 border-b border-zinc-800 bg-zinc-900/60 px-5 py-2.5 text-xs text-zinc-300">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             {/* Selector de pestaña + Módulo activo */}
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-              <div
-                style={{
-                  display: "flex",
-                  gap: "4px",
-                  padding: "3px",
-                  borderRadius: "8px",
-                  backgroundColor: "#020617",
-                  border: "1px solid #1e293b",
-                }}
-              >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex gap-1 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
                 <button
                   onClick={handleOpenShelvesTab}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontSize: "11px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    border: "none",
-                    backgroundColor: activeTab === "SHELVES" ? "#38bdf8" : "transparent",
-                    color: activeTab === "SHELVES" ? "#020617" : "#94a3b8",
-                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                    activeTab === "SHELVES"
+                      ? "bg-zinc-800 text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
                 >
                   📚 Entrepaños ({supportsShelves ? shelfCount : "-"})
                 </button>
                 <button
                   onClick={() => setActiveTab("LED")}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontSize: "11px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    border: "none",
-                    backgroundColor: activeTab === "LED" ? "#eab308" : "transparent",
-                    color: activeTab === "LED" ? "#020617" : "#94a3b8",
-                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                    activeTab === "LED"
+                      ? "bg-amber-500 text-zinc-950"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
                 >
                   💡 Luces LED ({selectedStrips.length})
                 </button>
                 <button
                   onClick={() => setActiveTab("PLINTH")}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontSize: "11px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    border: "none",
-                    backgroundColor: activeTab === "PLINTH" ? "#d97706" : "transparent",
-                    color: activeTab === "PLINTH" ? "#ffffff" : "#94a3b8",
-                  }}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                    activeTab === "PLINTH"
+                      ? "bg-amber-600 text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
                 >
                   🪵 Rodapié ({plinthConfig.enabled ? plinthConfig.wood : "OFF"})
                 </button>
@@ -380,7 +275,7 @@ export default function Viewer3DModal({
 
               <span>
                 Módulo:{" "}
-                <b style={{ color: "#38bdf8" }}>
+                <b className="text-amber-400">
                   {selectedModule
                     ? `${selectedModule.id} (${selectedModule.zone})`
                     : "Ninguno (haz clic en un mueble)"}
@@ -390,65 +285,29 @@ export default function Viewer3DModal({
 
             {/* Acciones rápidas según la pestaña activa */}
             {selectedModule && activeTab === "SHELVES" && supportsShelves && (
-              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   onClick={() => handleShelfCountChange(0)}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    backgroundColor: "rgba(239, 68, 68, 0.15)",
-                    color: "#fca5a5",
-                    border: "1px solid rgba(239, 68, 68, 0.4)",
-                  }}
+                  className="rounded-md border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25"
                 >
                   Vaciar (0)
                 </button>
                 <button
                   onClick={() => handleShelfCountChange(shelfCount - 1)}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontSize: "12px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    backgroundColor: "#1e293b",
-                    color: "#ffffff",
-                    border: "1px solid #334155",
-                  }}
+                  className="rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs font-bold text-white transition hover:bg-zinc-700"
                 >
                   −
                 </button>
                 <button
                   onClick={() => handleShelfCountChange(shelfCount + 1)}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontSize: "12px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    backgroundColor: "#1e293b",
-                    color: "#ffffff",
-                    border: "1px solid #334155",
-                  }}
+                  className="rounded-md border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-xs font-bold text-white transition hover:bg-zinc-700"
                 >
                   + Agregar
                 </button>
                 {shelfCount > 0 && (
                   <button
                     onClick={() => handleShelfCountChange(shelfCount)}
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "6px",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      backgroundColor: "rgba(56, 189, 248, 0.12)",
-                      color: "#7dd3fc",
-                      border: "1px solid rgba(56, 189, 248, 0.35)",
-                    }}
+                    className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
                   >
                     ⚖ Repartir igual
                   </button>
@@ -457,21 +316,12 @@ export default function Viewer3DModal({
             )}
 
             {selectedModule && activeTab === "LED" && (
-              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+              <div className="flex flex-wrap gap-1.5">
                 {(["BOTTOM", "TOP", "LEFT", "RIGHT", "INTERIOR"] as const).map((face) => (
                   <button
                     key={face}
                     onClick={() => handleAddLed(face)}
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "6px",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      backgroundColor: "#1e293b",
-                      color: "#fde047",
-                      border: "1px solid rgba(234, 179, 8, 0.45)",
-                    }}
+                    className="rounded-md border border-amber-500/45 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/20"
                   >
                     + {FACE_LABELS[face]}
                   </button>
@@ -480,53 +330,33 @@ export default function Viewer3DModal({
             )}
           </div>
 
-          
           {/* Contenido de la pestaña RODAPIÉ */}
           {activeTab === "PLINTH" && (
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "12px",
-                paddingTop: "6px",
-                borderTop: "1px solid #1e293b",
-                fontSize: "11px",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   onClick={() => updatePlinthConfig({ enabled: !plinthConfig.enabled })}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    backgroundColor: plinthConfig.enabled ? "#10b981" : "#1e293b",
-                    color: plinthConfig.enabled ? "#020617" : "#cbd5e1",
-                    border: "1px solid #334155",
-                  }}
+                  className={`rounded-md border px-2.5 py-1 font-bold transition ${
+                    plinthConfig.enabled
+                      ? "border-emerald-500 bg-emerald-500 text-zinc-950"
+                      : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                  }`}
                 >
                   {plinthConfig.enabled ? "✓ Rodapié Activo" : "Activar Rodapié"}
                 </button>
 
                 {plinthConfig.enabled && (
                   <>
-                    <div style={{ display: "flex", gap: "4px" }}>
+                    <div className="flex gap-1">
                       {(["PINO", "CEDRO"] as const).map((wood) => (
                         <button
                           key={wood}
                           onClick={() => updatePlinthConfig({ wood })}
-                          style={{
-                            padding: "4px 10px",
-                            borderRadius: "6px",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                            backgroundColor: plinthConfig.wood === wood ? "#d97706" : "#1e293b",
-                            color: plinthConfig.wood === wood ? "#ffffff" : "#cbd5e1",
-                            border: "1px solid #334155",
-                          }}
+                          className={`rounded-md border px-2.5 py-1 font-bold transition ${
+                            plinthConfig.wood === wood
+                              ? "border-amber-500 bg-amber-500 text-zinc-950"
+                              : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                          }`}
                         >
                           Madera {wood === "PINO" ? "Pino" : "Cedro"}
                         </button>
@@ -539,24 +369,18 @@ export default function Viewer3DModal({
                           laminatedWithFormica: !plinthConfig.laminatedWithFormica,
                         })
                       }
-                      style={{
-                        padding: "4px 10px",
-                        borderRadius: "6px",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        backgroundColor: plinthConfig.laminatedWithFormica
-                          ? "#38bdf8"
-                          : "#1e293b",
-                        color: plinthConfig.laminatedWithFormica ? "#020617" : "#cbd5e1",
-                        border: "1px solid #334155",
-                      }}
+                      className={`rounded-md border px-2.5 py-1 font-semibold transition ${
+                        plinthConfig.laminatedWithFormica
+                          ? "border-zinc-500 bg-zinc-200 text-zinc-950"
+                          : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                      }`}
                     >
                       {plinthConfig.laminatedWithFormica
                         ? "✓ Forrado en Fórmica"
                         : "Sin Fórmica (Madera vista)"}
                     </button>
 
-                    <label style={{ display: "flex", alignItems: "center", gap: "6px", color: "#94a3b8" }}>
+                    <label className="flex items-center gap-1.5 text-zinc-400">
                       <span>Altura:</span>
                       <input
                         type="range"
@@ -567,8 +391,9 @@ export default function Viewer3DModal({
                         onChange={(e) =>
                           updatePlinthConfig({ heightMm: Number(e.target.value) })
                         }
+                        className="accent-amber-500"
                       />
-                      <b style={{ color: "#fde047", minWidth: "46px" }}>
+                      <b className="min-w-[46px] text-amber-300">
                         {fmtMeasure(plinthConfig.heightMm)}
                       </b>
                     </label>
@@ -576,9 +401,9 @@ export default function Viewer3DModal({
                 )}
               </div>
 
-              <div style={{ color: "#fcd34d", fontWeight: 700 }}>
+              <div className="font-bold text-amber-300">
                 {plinthPricing.totalPlinthUsd > 0
-                  ? `Base ${plinthPricing.linearMeters} ml (${plinthConfig.wood}${plinthConfig.laminatedWithFormica ? " + Fórmica" : ""}): +${plinthPricing.totalPlinthUsd} USD`
+                  ? `Base ${plinthPricing.linearMeters} ml (${plinthConfig.wood}${plinthConfig.laminatedWithFormica ? " + Fórmica" : ""}): +$${plinthPricing.totalPlinthUsd} USD`
                   : "Sin rodapié (muebles bajos a ras de piso)"}
               </div>
             </div>
@@ -586,25 +411,17 @@ export default function Viewer3DModal({
 
           {/* Contenido de la pestaña ENTREPAÑOS */}
           {selectedModule && activeTab === "SHELVES" && (
-            <div style={{ paddingTop: "6px", borderTop: "1px solid #1e293b" }}>
+            <div className="border-t border-zinc-800 pt-2">
               {!supportsShelves ? (
-                <div style={{ fontSize: "11px", color: "#94a3b8" }}>
+                <div className="text-[11px] text-zinc-400">
                   Este módulo no usa entrepaños (es de gavetas o regleta). Haz clic en un módulo con puertas o entrepaños abiertos en el 3D.
                 </div>
               ) : shelfPositions.length === 0 ? (
-                <div style={{ fontSize: "11px", color: "#94a3b8" }}>
+                <div className="text-[11px] text-zinc-400">
                   Espacio libre completo (0 entrepaños). Ideal para objetos altos o grandes.
                 </div>
               ) : (
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "12px",
-                    maxHeight: "105px",
-                    overflowY: "auto",
-                  }}
-                >
+                <div className="flex max-h-28 flex-wrap gap-3 overflow-y-auto">
                   {shelfPositions.map((pct, idx) => {
                     const heightMm = Math.round(
                       (pct / 100) * selectedModule.dimensions.height
@@ -612,20 +429,9 @@ export default function Viewer3DModal({
                     return (
                       <div
                         key={idx}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
-                          padding: "5px 10px",
-                          borderRadius: "6px",
-                          backgroundColor: "#0f172a",
-                          border: "1px solid #1e293b",
-                          fontSize: "11px",
-                        }}
+                        className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px]"
                       >
-                        <span style={{ fontWeight: 700, color: "#38bdf8" }}>
-                          #{idx + 1}
-                        </span>
+                        <span className="font-bold text-amber-400">#{idx + 1}</span>
                         <input
                           type="range"
                           min={8}
@@ -641,8 +447,9 @@ export default function Viewer3DModal({
                               Number(e.target.value)
                             );
                           }}
+                          className="accent-amber-500"
                         />
-                        <b style={{ color: "#e2e8f0", minWidth: "56px" }}>
+                        <b className="min-w-[56px] text-zinc-200">
                           {fmtMeasure(heightMm)}
                         </b>
                       </div>
@@ -655,39 +462,18 @@ export default function Viewer3DModal({
 
           {/* Contenido de la pestaña LUCES LED */}
           {selectedModule && activeTab === "LED" && selectedStrips.length > 0 && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "6px",
-                maxHeight: "120px",
-                overflowY: "auto",
-                paddingTop: "6px",
-                borderTop: "1px solid #1e293b",
-              }}
-            >
+            <div className="flex max-h-32 flex-col gap-1.5 overflow-y-auto border-t border-zinc-800 pt-2">
               {selectedStrips.map((strip, idx) => (
                 <div
                   key={strip.id}
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "12px",
-                    padding: "5px 10px",
-                    borderRadius: "6px",
-                    backgroundColor: "#0f172a",
-                    border: "1px solid #1e293b",
-                    fontSize: "11px",
-                  }}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px]"
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-                    <span style={{ fontWeight: 700, color: "#fde047", minWidth: "105px" }}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="min-w-[105px] font-bold text-amber-300">
                       #{idx + 1} {FACE_LABELS[strip.face]}
                     </span>
 
-                    <label style={{ display: "flex", alignItems: "center", gap: "6px", color: "#94a3b8" }}>
+                    <label className="flex items-center gap-1.5 text-zinc-400">
                       <span>Pared ↔ Frente:</span>
                       <input
                         type="range"
@@ -699,8 +485,9 @@ export default function Viewer3DModal({
                             depthPct: Number(e.target.value),
                           })
                         }
+                        className="accent-amber-500"
                       />
-                      <b style={{ color: "#e2e8f0", width: "30px" }}>{strip.depthPct}%</b>
+                      <b className="w-[30px] text-zinc-200">{strip.depthPct}%</b>
                     </label>
 
                     {strip.face === "INTERIOR" && (
@@ -709,26 +496,23 @@ export default function Viewer3DModal({
                           onClick={() =>
                             updateModuleLed(selectedModule.id, strip.id, {
                               orientation:
-                                strip.orientation === "HORIZONTAL" ? "VERTICAL" : "HORIZONTAL",
+                                strip.orientation === "HORIZONTAL"
+                                  ? "VERTICAL"
+                                  : "HORIZONTAL",
                             })
                           }
-                          style={{
-                            padding: "2px 8px",
-                            borderRadius: "4px",
-                            cursor: "pointer",
-                            fontSize: "11px",
-                            backgroundColor: "#38bdf8",
-                            color: "#020617",
-                            fontWeight: 700,
-                            border: "none",
-                          }}
+                          className="rounded bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-zinc-950 transition hover:bg-amber-400"
                         >
-                          {strip.orientation === "HORIZONTAL" ? "↔ Horizontal" : "↕ Vertical"}
+                          {strip.orientation === "HORIZONTAL"
+                            ? "↔ Horizontal"
+                            : "↕ Vertical"}
                         </button>
 
-                        <label style={{ display: "flex", alignItems: "center", gap: "6px", color: "#94a3b8" }}>
+                        <label className="flex items-center gap-1.5 text-zinc-400">
                           <span>
-                            {strip.orientation === "HORIZONTAL" ? "Altura (↓↑):" : "Posición (←→):"}
+                            {strip.orientation === "HORIZONTAL"
+                              ? "Altura (↓↑):"
+                              : "Posición (←→):"}
                           </span>
                           <input
                             type="range"
@@ -740,8 +524,9 @@ export default function Viewer3DModal({
                                 posPct: Number(e.target.value),
                               })
                             }
+                            className="accent-amber-500"
                           />
-                          <b style={{ color: "#e2e8f0", width: "30px" }}>{strip.posPct}%</b>
+                          <b className="w-[30px] text-zinc-200">{strip.posPct}%</b>
                         </label>
                       </>
                     )}
@@ -749,15 +534,7 @@ export default function Viewer3DModal({
 
                   <button
                     onClick={() => removeModuleLed(selectedModule.id, strip.id)}
-                    style={{
-                      padding: "2px 8px",
-                      borderRadius: "4px",
-                      cursor: "pointer",
-                      fontSize: "11px",
-                      backgroundColor: "rgba(239, 68, 68, 0.15)",
-                      color: "#fca5a5",
-                      border: "1px solid rgba(239, 68, 68, 0.4)",
-                    }}
+                    className="rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25"
                   >
                     ✕ Quitar
                   </button>
@@ -768,7 +545,7 @@ export default function Viewer3DModal({
         </div>
 
         {/* Lienzo 3D */}
-        <div style={{ flex: 1, width: "100%", height: "100%", position: "relative" }}>
+        <div className="relative h-full w-full flex-1 min-h-0">
           <CarpentryViewer3D />
         </div>
       </div>

@@ -12,6 +12,16 @@ export type LedFace = "BOTTOM" | "TOP" | "LEFT" | "RIGHT" | "INTERIOR";
 export type LedOrientation = "HORIZONTAL" | "VERTICAL";
 export type PlinthWood = "PINO" | "CEDRO";
 
+export interface ActiveProjectMeta {
+  projectId: string;
+  shareToken: string | null;
+  status: string;
+  versionNumber: number;
+  isLocked: boolean;
+  approvedAt: string | null;
+  approvedByName: string | null;
+}
+
 export interface PlinthConfig {
   enabled: boolean;
   wood: PlinthWood;
@@ -215,6 +225,8 @@ interface SceneState {
   displayUnit: DisplayUnit;
   selectedModuleId: string | null;
   activeClientName: string;
+  activeProject: ActiveProjectMeta | null;
+  setActiveProject: (meta: ActiveProjectMeta | null) => void;
   validationAlert: string | null;
   moduleConfidence: Record<string, number>;
   doorsOpen: boolean;
@@ -262,7 +274,11 @@ interface SceneState {
     confidenceMap: Record<string, number>,
     spaceName?: string
   ) => void;
-  loadFullScene: (scene: SceneMaster, clientName: string) => void;
+  loadFullScene: (
+    scene: SceneMaster,
+    clientName: string,
+    projectMeta?: ActiveProjectMeta | null
+  ) => void;
 }
 
 export const useSceneStore = create<SceneState>((set, get) => ({
@@ -270,6 +286,8 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   displayUnit: "cm",
   selectedModuleId: "mod_base_02",
   activeClientName: "Cliente Piloto",
+  activeProject: null,
+  setActiveProject: (meta) => set({ activeProject: meta }),
   validationAlert: null,
   moduleConfidence: {},
   doorsOpen: false,
@@ -898,12 +916,13 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       };
     }),
 
-  loadFullScene: (newScene, clientName) => {
+  loadFullScene: (newScene, clientName, projectMeta) => {
     const rawCarpentry = newScene.layers.carpentry;
     if (!rawCarpentry) {
       set({
         scene: newScene,
         activeClientName: clientName,
+        activeProject: projectMeta ?? null,
         selectedModuleId: null,
         validationAlert: null,
         moduleConfidence: {},
@@ -978,6 +997,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
     set({
       scene: migratedScene,
       activeClientName: clientName,
+      activeProject: projectMeta ?? null,
       selectedModuleId: migratedModules[0]?.id ?? null,
       validationAlert: null,
       moduleConfidence: {},

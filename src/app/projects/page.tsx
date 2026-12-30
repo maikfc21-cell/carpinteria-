@@ -10,17 +10,35 @@ interface ProjectRow {
   id: string;
   client_name: string;
   status: string;
+  share_token?: string | null;
   created_at: string;
   spaces: {
     id: string;
     name: string;
+    active_version_id?: string | null;
     space_versions: {
       id: string;
       version_number: number;
       scene_json: SceneMaster;
+      is_locked?: boolean | null;
+      approved_at?: string | null;
+      approved_by_name?: string | null;
       created_at: string;
     }[];
   }[];
+}
+
+function getActiveVersion(proj: ProjectRow) {
+  const space = proj.spaces?.[0];
+  const versions = space?.space_versions ?? [];
+  if (versions.length === 0) return null;
+  return (
+    (space?.active_version_id
+      ? versions.find((v) => v.id === space.active_version_id)
+      : null) ??
+    [...versions].sort((a, b) => (b.version_number ?? 0) - (a.version_number ?? 0))[0] ??
+    null
+  );
 }
 
 export default function ProjectsPage() {
@@ -55,11 +73,18 @@ export default function ProjectsPage() {
   }, []);
 
   function handleOpenProject(proj: ProjectRow) {
-    const firstSpace = proj.spaces?.[0];
-    const latestVersion = firstSpace?.space_versions?.[0];
-    if (!latestVersion?.scene_json) return;
+    const activeVersion = getActiveVersion(proj);
+    if (!activeVersion?.scene_json) return;
 
-    loadFullScene(latestVersion.scene_json, proj.client_name);
+    loadFullScene(activeVersion.scene_json, proj.client_name, {
+      projectId: proj.id,
+      shareToken: proj.share_token ?? null,
+      status: proj.status,
+      versionNumber: activeVersion.version_number,
+      isLocked: Boolean(activeVersion.is_locked),
+      approvedAt: activeVersion.approved_at ?? null,
+      approvedByName: activeVersion.approved_by_name ?? null,
+    });
     router.push("/");
   }
 
@@ -112,7 +137,8 @@ export default function ProjectsPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {projects.map((proj) => {
               const space = proj.spaces?.[0];
-              const version = space?.space_versions?.[0];
+              const version = getActiveVersion(proj);
+              const isLocked = Boolean(version?.is_locked);
               const modCount = version?.scene_json?.layers?.carpentry?.modules?.length ?? 0;
               const dateStr = new Date(proj.created_at).toLocaleDateString("es-VE", {
                 day: "2-digit",
@@ -130,8 +156,14 @@ export default function ProjectsPage() {
                       <span className="text-base font-bold text-white">
                         {proj.client_name}
                       </span>
-                      <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-sky-300">
-                        {proj.status}
+                      <span
+                        className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                          isLocked || proj.status === "APPROVED"
+                            ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                            : "bg-slate-800 text-sky-300"
+                        }`}
+                      >
+                        {isLocked || proj.status === "APPROVED" ? "✓ Aprobado" : proj.status}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-400">
