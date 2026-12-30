@@ -4,6 +4,10 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSceneStore, type LedFace } from "@/store/useSceneStore";
+import {
+  calculateExtrasPricing,
+  type ExtrasPricingSummary,
+} from "@/verticals/carpentry/engine/extrasPricing";
 
 const CarpentryViewer3D = dynamic(
   () => import("@/verticals/carpentry/components/viewer3d/CarpentryViewer3D"),
@@ -22,11 +26,13 @@ export default function Viewer3DModal({
   open,
   onClose,
   displayPrice,
+  extrasBreakdown,
   onOpenMaterials,
 }: {
   open: boolean;
   onClose: () => void;
   displayPrice: number;
+  extrasBreakdown?: ExtrasPricingSummary | null;
   onOpenMaterials: () => void;
 }) {
   const [mounted, setMounted] = useState(false);
@@ -72,59 +78,18 @@ export default function Viewer3DModal({
   const fmtMeasure = (mm: number) =>
     displayUnit === "cm" ? `${Number((mm / 10).toFixed(1))} cm` : `${Math.round(mm)} mm`;
 
-  // Cálculo real de todas las tiras LED del proyecto
-  const ledPricing = useMemo(() => {
-    if (!carpentry) return { totalLedUsd: 0, linearMeters: 0, stripCount: 0, laborExtraPct: 0 };
-    let linearMeters = 0;
-    let sensorCount = 0;
-    let laborUsd = 0;
-    let stripCount = 0;
+  // Usa el desglose oficial del servidor cuando está disponible; fallback local solo si falta
+  const resolvedExtras = useMemo(
+    () => extrasBreakdown ?? calculateExtrasPricing(scene, moduleLed, plinthConfig),
+    [extrasBreakdown, scene, moduleLed, plinthConfig]
+  );
 
-    for (const mod of carpentry.modules) {
-      const strips = moduleLed[mod.id] ?? [];
-      if (strips.length === 0) continue;
-
-      const wMeters = mod.dimensions.width / 1000;
-      const hMeters = mod.dimensions.height / 1000;
-      let modHasInterior = false;
-
-      for (const s of strips) {
-        stripCount += 1;
-        const isVertical =
-          s.face === "LEFT" ||
-          s.face === "RIGHT" ||
-          (s.face === "INTERIOR" && s.orientation === "VERTICAL");
-
-        const len = isVertical ? hMeters : wMeters;
-        linearMeters += len;
-
-        if (s.face === "INTERIOR") {
-          modHasInterior = true;
-          laborUsd += len * 20;
-        } else {
-          laborUsd += len * 15;
-        }
-      }
-
-      if (modHasInterior) sensorCount += 1;
-    }
-
-    if (linearMeters === 0) {
-      return { totalLedUsd: 0, linearMeters: 0, stripCount: 0, laborExtraPct: 0 };
-    }
-
-    const materialUsd = linearMeters * 22;
-    const sensorsUsd = sensorCount * 14;
-    const driverUsd = Math.ceil(linearMeters / 5) * 28;
-    const totalLedUsd = Math.round(materialUsd + sensorsUsd + driverUsd + laborUsd);
-
-    return {
-      totalLedUsd,
-      linearMeters: Number(linearMeters.toFixed(2)),
-      stripCount,
-      laborExtraPct: sensorCount > 0 ? 20 : 15,
-    };
-  }, [carpentry, moduleLed]);
+  const ledPricing = {
+    totalLedUsd: resolvedExtras.led.totalUsd,
+    linearMeters: resolvedExtras.led.linearMeters,
+    stripCount: resolvedExtras.led.stripCount,
+    laborExtraPct: resolvedExtras.led.laborExtraPct,
+  };
 
   useEffect(() => {
     setMounted(true);
@@ -144,30 +109,15 @@ export default function Viewer3DModal({
     };
   }, [open, onClose]);
 
-  
-
-  // Cálculo de costo del Rodapié (Pino/Cedro + Forrado en Fórmica por metro lineal de muebles bajos)
-  const plinthPricing = useMemo(() => {
-    if (!carpentry || !plinthConfig.enabled || plinthConfig.heightMm <= 0) {
-      return { totalPlinthUsd: 0, linearMeters: 0 };
-    }
-    const lowerWidthMm = carpentry.modules
-      .filter((m) => m.zone === "LOWER" && m.sections[0]?.function !== "APPLIANCE_SPACE")
-      .reduce((acc, m) => acc + m.dimensions.width, 0);
-
-    const linearMeters = Number((lowerWidthMm / 1000).toFixed(2));
-    if (linearMeters <= 0) return { totalPlinthUsd: 0, linearMeters: 0 };
-
-    const woodRatePerMl = plinthConfig.wood === "CEDRO" ? 32 : 18;
-    const formicaRatePerMl = plinthConfig.laminatedWithFormica ? 14 : 0;
-    const totalPlinthUsd = Math.round(linearMeters * (woodRatePerMl + formicaRatePerMl));
-
-    return { totalPlinthUsd, linearMeters };
-  }, [carpentry, plinthConfig]);
+  const plinthPricing = {
+    totalPlinthUsd: resolvedExtras.plinth.totalUsd,
+    linearMeters: resolvedExtras.plinth.linearMeters,
+  };
 
   if (!open || !mounted) return null;
 
-  const finalPriceWithLed = displayPrice + ledPricing.totalLedUsd + plinthPricing.totalPlinthUsd;
+  // displayPrice ya viene consolidado desde /api/quote/calculate (base + extras) sin sumar doble
+  const finalPriceWithLed = displayPrice;
 
   function handleAddLed(face: LedFace) {
     if (!selectedModule) return;

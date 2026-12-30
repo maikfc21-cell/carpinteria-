@@ -1,7 +1,8 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { SceneMaster } from "@/verticals/carpentry/schemas/scene.schema";
-import type { DisplayUnit } from "@/store/useSceneStore";
+import type { DisplayUnit, LedStrip, PlinthConfig } from "@/store/useSceneStore";
+import { calculateExtrasPricing } from "@/verticals/carpentry/engine/extrasPricing";
 
 const FN_LABELS: Record<string, string> = {
   DOORS_WITH_SHELVES: "Puertas + Entrepaños",
@@ -16,8 +17,15 @@ export function downloadQuotePdf(params: {
   clientName: string;
   totalPriceUsd: number;
   displayUnit: DisplayUnit;
+  moduleLed?: Record<string, LedStrip[]>;
+  plinthConfig?: PlinthConfig;
 }) {
-  const { scene, clientName, totalPriceUsd, displayUnit } = params;
+  const { scene, clientName, totalPriceUsd, displayUnit, moduleLed = {}, plinthConfig } = params;
+  const extras = calculateExtrasPricing(
+    scene,
+    moduleLed,
+    plinthConfig ?? { enabled: false, wood: "PINO", heightMm: 100, laminatedWithFormica: false }
+  );
   const carpentry = scene.layers.carpentry;
   if (!carpentry) return;
 
@@ -94,6 +102,32 @@ export function downloadQuotePdf(params: {
 
   const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 140;
 
+  // Resumen de Extras incluidos (LED y Rodapié)
+  let extraY = finalY + 8;
+  const extraLines: string[] = [];
+  if (extras.led.linearMeters > 0) {
+    extraLines.push(
+      `• Iluminación LED integrada: ${extras.led.linearMeters} ml (${extras.led.stripCount} tramo(s) con riel de aluminio, transformador${extras.led.sensorCount > 0 ? " y sensores internos" : ""}).`
+    );
+  }
+  if (extras.plinth.enabled) {
+    extraLines.push(
+      `• Rodapié de piso: ${extras.plinth.linearMeters} ml en madera ${extras.plinth.wood} (${fmtMeasure(extras.plinth.heightMm)} alto)${extras.plinth.laminatedWithFormica ? " forrado en Fórmica" : ""}.`
+    );
+  }
+
+  if (extraLines.length > 0) {
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(9.5);
+    doc.setFont("helvetica", "bold");
+    doc.text("Extras e Iluminación Incluidos:", 14, extraY);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    extraLines.forEach((line, i) => {
+      doc.text(line, 14, extraY + 5 + i * 5);
+    });
+  }
+
   // Caja de Total Público (Caja Negra: nunca muestra costos internos ni margen)
   doc.setFillColor(240, 253, 244);
   doc.setDrawColor(16, 185, 129);
@@ -111,7 +145,7 @@ export function downloadQuotePdf(params: {
   doc.setTextColor(71, 85, 105);
   doc.setFontSize(8);
   doc.setFont("helvetica", "normal");
-  const notesY = finalY + 42;
+  const notesY = finalY + (extraLines.length > 0 ? 48 : 42);
   doc.text("Condiciones Comerciales:", 14, notesY);
   doc.text("• Presupuesto válido por 15 días continuos a partir de la fecha de emisión.", 14, notesY + 5);
   doc.text("• Anticipo del 60% para inicio de fabricación y 40% contra entrega e instalación.", 14, notesY + 10);

@@ -52,6 +52,18 @@ export const ModuleSectionSchema = z.object({
   config: SectionConfigSchema.optional(),
 });
 
+export const LedFaceSchema = z.enum(["BOTTOM", "TOP", "LEFT", "RIGHT", "INTERIOR"]);
+export const LedOrientationSchema = z.enum(["HORIZONTAL", "VERTICAL"]);
+export const PlinthWoodSchema = z.enum(["PINO", "CEDRO"]);
+
+export const LedStripSchema = z.object({
+  id: z.string(),
+  face: LedFaceSchema,
+  orientation: LedOrientationSchema.default("HORIZONTAL"),
+  depth_pct: z.number().min(0).max(100).default(80),
+  pos_pct: z.number().min(0).max(100).default(94),
+});
+
 export const CarpentryModuleSchema = z.object({
   id: z.string(),
   wall_id: z.string(),
@@ -73,6 +85,8 @@ export const CarpentryModuleSchema = z.object({
     .nullable()
     .optional(),
   sections: z.array(ModuleSectionSchema).min(1),
+  led_strips: z.array(LedStripSchema).optional().default([]),
+  shelf_positions: z.array(z.number().min(8).max(92)).optional(),
 });
 
 export const CarpentryLayerSchema = z.object({
@@ -99,6 +113,9 @@ export const CarpentryLayerSchema = z.object({
     plinth: z.object({
       type: z.enum(["LEGS_WITH_PVC_TOE_KICK", "MASONRY", "FLOATING"]),
       height_mm: z.number().nonnegative(),
+      enabled: z.boolean().optional().default(true),
+      wood: PlinthWoodSchema.optional().default("PINO"),
+      laminated_with_formica: z.boolean().optional().default(true),
     }),
   }),
   modules: z.array(CarpentryModuleSchema),
@@ -131,6 +148,10 @@ export const SceneMasterSchema = z.object({
 
 export type QualityTier = z.infer<typeof QualityTierSchema>;
 export type SectionFunction = z.infer<typeof SectionFunctionSchema>;
+export type LedFace = z.infer<typeof LedFaceSchema>;
+export type LedOrientation = z.infer<typeof LedOrientationSchema>;
+export type PlinthWood = z.infer<typeof PlinthWoodSchema>;
+export type LedStripSchemaType = z.infer<typeof LedStripSchema>;
 export type CarpentryModule = z.infer<typeof CarpentryModuleSchema>;
 export type ModuleSection = z.infer<typeof ModuleSectionSchema>;
 export type SceneMaster = z.infer<typeof SceneMasterSchema>;

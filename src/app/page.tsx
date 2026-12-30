@@ -9,6 +9,10 @@ import ScanPlanModal from "@/verticals/carpentry/components/modals/ScanPlanModal
 import MaterialsModal from "@/verticals/carpentry/components/modals/MaterialsModal";
 import { downloadCutlistCsv } from "@/verticals/carpentry/engine/cutlist";
 import { downloadQuotePdf } from "@/verticals/carpentry/engine/pdfQuote";
+import {
+  calculateExtrasPricing,
+  type ExtrasPricingSummary,
+} from "@/verticals/carpentry/engine/extrasPricing";
 import { calculateLiveBom } from "@/verticals/carpentry/engine/bom";
 
 const CarpentryEditor2D = dynamic(
@@ -22,7 +26,10 @@ const CarpentryViewer3D = dynamic(
 );
 
 interface ServerQuote {
+  publicTotalUsd: number;
   totalPriceUsd: number;
+  basePriceUsd?: number;
+  extrasBreakdown?: ExtrasPricingSummary | null;
   qualityTier: string;
   metrics?: {
     totalBoardM2: number;
@@ -62,6 +69,8 @@ export default function WorkspacePage() {
   const updateModulePosition = useSceneStore((s) => s.updateModulePosition);
   const updateModuleFunction = useSceneStore((s) => s.updateModuleFunction);
   const moduleShelfPositions = useSceneStore((s) => s.moduleShelfPositions);
+  const moduleLed = useSceneStore((s) => s.moduleLed);
+  const plinthConfig = useSceneStore((s) => s.plinthConfig);
   const setModuleShelfCount = useSceneStore((s) => s.setModuleShelfCount);
   const updateShelfPosition = useSceneStore((s) => s.updateShelfPosition);
 
@@ -167,7 +176,14 @@ export default function WorkspacePage() {
     }
   }
 
-  const displayPrice = serverQuote ? serverQuote.totalPriceUsd : localBom.totalPriceUsd;
+  const localExtrasSummary = useMemo(
+    () => calculateExtrasPricing(scene, moduleLed, plinthConfig),
+    [scene, moduleLed, plinthConfig]
+  );
+  const extrasSummary = serverQuote?.extrasBreakdown ?? localExtrasSummary;
+  const displayPrice = serverQuote
+    ? serverQuote.publicTotalUsd
+    : localBom.totalPriceUsd + localExtrasSummary.totalExtrasUsd;
 
   return (
     <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
@@ -634,6 +650,8 @@ export default function WorkspacePage() {
                     clientName,
                     totalPriceUsd: displayPrice,
                     displayUnit,
+                    moduleLed,
+                    plinthConfig,
                   })
                 }
                 className="rounded-lg border border-sky-500/40 bg-sky-500/15 py-2 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/25"
@@ -641,7 +659,7 @@ export default function WorkspacePage() {
                 📄 PDF Presupuesto
               </button>
               <button
-                onClick={() => downloadCutlistCsv(scene, clientName)}
+                onClick={() => downloadCutlistCsv(scene, clientName, moduleLed, plinthConfig)}
                 className="rounded-lg border border-amber-500/40 bg-amber-500/15 py-2 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25"
               >
                 📐 Despiece CSV
@@ -656,6 +674,7 @@ export default function WorkspacePage() {
         open={viewer3dOpen}
         onClose={() => setViewer3dOpen(false)}
         displayPrice={displayPrice}
+        extrasBreakdown={extrasSummary}
         onOpenMaterials={() => setMaterialsOpen(true)}
       />
     </div>

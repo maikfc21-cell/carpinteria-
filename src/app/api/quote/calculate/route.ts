@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/core/supabase/server";
 import { createAdminClient } from "@/core/supabase/admin";
 import { SceneMasterSchema } from "@/verticals/carpentry/schemas/scene.schema";
+import {
+  calculateExtrasPricing,
+  DEFAULT_EXTRAS_UNIT_COSTS,
+} from "@/verticals/carpentry/engine/extrasPricing";
 
 export async function POST(req: Request) {
   const body = await req.json();
@@ -49,7 +53,12 @@ export async function POST(req: Request) {
   const profile = profileRes.data;
   const carpentry = parsed.data.layers.carpentry;
   if (!carpentry) {
-    return NextResponse.json({ totalPriceUsd: 0 });
+    return NextResponse.json({
+      publicTotalUsd: 0,
+      totalPriceUsd: 0,
+      basePriceUsd: 0,
+      extrasBreakdown: null,
+    });
   }
 
   const tier = carpentry.global_config.quality_tier;
@@ -114,11 +123,38 @@ export async function POST(req: Request) {
 
   const directCost = boardsInternal + formicaInternal + hardwareInternal;
   const costWithLabor = directCost * (1 + laborPct);
-  const publicTotalUsd = Math.round(costWithLabor * (1 + marginPct));
+  const basePriceUsd = Math.round(costWithLabor * (1 + marginPct));
 
-  // CAJA NEGRA: solo devuelve el precio público y cantidades, nunca costos internos ni margen
+  // Extras (LED multicara + Rodapié) calculados en servidor con costos de catalog_items y fallback seguro
+  const extrasUnitCosts = {
+    ledStripProfilePerMl: findCost(
+      "cat_led_strip_profile",
+      DEFAULT_EXTRAS_UNIT_COSTS.ledStripProfilePerMl
+    ),
+    ledSensorUnit: findCost("cat_led_sensor", DEFAULT_EXTRAS_UNIT_COSTS.ledSensorUnit),
+    ledDriverUnit: findCost("cat_led_driver", DEFAULT_EXTRAS_UNIT_COSTS.ledDriverUnit),
+    plinthPinoPerMl: findCost("cat_plinth_pino", DEFAULT_EXTRAS_UNIT_COSTS.plinthPinoPerMl),
+    plinthCedroPerMl: findCost("cat_plinth_cedro", DEFAULT_EXTRAS_UNIT_COSTS.plinthCedroPerMl),
+    plinthFormicaPerMl: findCost(
+      "cat_plinth_formica",
+      DEFAULT_EXTRAS_UNIT_COSTS.plinthFormicaPerMl
+    ),
+  };
+
+  const extrasBreakdown = calculateExtrasPricing(
+    parsed.data,
+    undefined,
+    undefined,
+    extrasUnitCosts
+  );
+  const publicTotalUsd = basePriceUsd + extrasBreakdown.totalExtrasUsd;
+
+  // CAJA NEGRA: solo devuelve el precio público consolidado y desglose sin costos internos ni margen
   return NextResponse.json({
+    publicTotalUsd,
     totalPriceUsd: publicTotalUsd,
+    basePriceUsd,
+    extrasBreakdown,
     qualityTier: tier,
     metrics: {
       totalBoardM2: Number((carcassM2 + frontsM2).toFixed(2)),

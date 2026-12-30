@@ -20,6 +20,37 @@ interface AiScanResponse {
   modules: AiDetectedModule[];
 }
 
+
+async function fetchGeminiWithFallback(url: string, init: RequestInit): Promise<Response> {
+  const match = url.match(/\/models\/([^:]+):generateContent/);
+  const primaryModel = match?.[1] ?? "gemini-2.5-flash";
+  const models = Array.from(
+    new Set([primaryModel, "gemini-2.5-flash", "gemini-2.5-flash-lite"])
+  );
+
+  let lastRes: Response | null = null;
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const candidateUrl = match
+      ? url.replace(/\/models\/[^:]+:generateContent/, `/models/${model}:generateContent`)
+      : url;
+
+    const res = await fetch(candidateUrl, init);
+    if (res.ok) return res;
+
+    lastRes = res;
+    const retryable = res.status === 503 || res.status === 429 || res.status === 404;
+    if (!retryable) return res;
+
+    if (i < models.length - 1) {
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+  }
+
+  return lastRes!;
+}
+
 export async function POST(req: Request) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -51,7 +82,7 @@ Reglas estrictas:
 
   const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
 
-  const geminiRes = await fetch(geminiUrl, {
+  const geminiRes = await fetchGeminiWithFallback(geminiUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -162,6 +193,7 @@ Reglas estrictas:
       position: { x: posX, y: isLower ? 100 : 1450, z: 0 },
       dimensions: { width, height, depth },
       overrides: null,
+      led_strips: [],
       sections: [
         {
           id: `sec_ia_${idx + 1}`,

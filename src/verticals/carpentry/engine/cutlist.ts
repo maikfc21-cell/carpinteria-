@@ -1,4 +1,6 @@
 import type { SceneMaster } from "@/verticals/carpentry/schemas/scene.schema";
+import type { LedStrip, PlinthConfig } from "@/store/useSceneStore";
+import { calculateExtrasPricing } from "@/verticals/carpentry/engine/extrasPricing";
 
 export interface CutPiece {
   moduleId: string;
@@ -248,7 +250,17 @@ export function generateCutlist(scene: SceneMaster): {
   return { pieces, hardware };
 }
 
-export function downloadCutlistCsv(scene: SceneMaster, clientName: string) {
+export function downloadCutlistCsv(
+  scene: SceneMaster,
+  clientName: string,
+  moduleLed: Record<string, LedStrip[]> = {},
+  plinthConfig: PlinthConfig = {
+    enabled: false,
+    wood: "PINO",
+    heightMm: 100,
+    laminatedWithFormica: false,
+  }
+) {
   const { pieces, hardware } = generateCutlist(scene);
 
   const lines: string[] = [
@@ -283,6 +295,28 @@ export function downloadCutlistCsv(scene: SceneMaster, clientName: string) {
   }
   if (hardware.shelfPins > 0) {
     lines.push(`"Soportes de entrepaño (unidades)",${hardware.shelfPins}`);
+  }
+
+  const extras = calculateExtrasPricing(scene, moduleLed, plinthConfig);
+
+  if (extras.led.linearMeters > 0) {
+    lines.push("");
+    lines.push("ILUMINACION LED Y PERFILERIA,Cantidad / Medida");
+    lines.push(`"Tira LED + Riel de Aluminio con difusor (ml)",${extras.led.linearMeters}`);
+    lines.push(`"Cantidad total de tiras a ranurar (tramos)",${extras.led.stripCount}`);
+    lines.push(`"Transformador / Fuente 12V-24V (unidades)",${extras.led.driverCount}`);
+    if (extras.led.sensorCount > 0) {
+      lines.push(`"Sensores de apertura para luz interna (unidades)",${extras.led.sensorCount}`);
+    }
+  }
+
+  if (extras.plinth.enabled) {
+    lines.push("");
+    lines.push("RODAPIE / ZOCALO DE PISO,Cantidad / Medida");
+    lines.push(`"Estructura en Madera ${extras.plinth.wood} - Alto ${extras.plinth.heightMm} mm (ml)",${extras.plinth.linearMeters}`);
+    if (extras.plinth.laminatedWithFormica) {
+      lines.push(`"Forrado frontal/lateral en Formica + pega (ml)",${extras.plinth.linearMeters}`);
+    }
   }
 
   const blob = new Blob(["\uFEFF" + lines.join("\n")], {
