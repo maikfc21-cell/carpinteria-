@@ -58,5 +58,28 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ projects: projects ?? [] });
+  const enriched = (projects ?? []).map((proj) => {
+    const spaces = Array.isArray(proj.spaces) ? proj.spaces : [];
+    const rooms = spaces
+      .map((sp) => {
+        const versions = Array.isArray(sp.space_versions) ? sp.space_versions : [];
+        const activeVer =
+          (sp.active_version_id
+            ? versions.find((v) => v.id === sp.active_version_id)
+            : null) ??
+          [...versions].sort(
+            (a, b) => Number(b.version_number ?? 0) - Number(a.version_number ?? 0)
+          )[0] ??
+          null;
+        return activeVer?.scene_json ?? null;
+      })
+      .filter((s) => s !== null);
+
+    return {
+      ...proj,
+      rooms,
+    };
+  });
+
+  return NextResponse.json({ projects: enriched });
 }

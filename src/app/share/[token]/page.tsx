@@ -5,7 +5,27 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useSceneStore } from "@/store/useSceneStore";
 import type { ExtrasPricingSummary } from "@/verticals/carpentry/engine/extrasPricing";
-import type { QualityTier, SceneMaster } from "@/verticals/carpentry/schemas/scene.schema";
+import type {
+  QualityTier,
+  SceneMaster,
+  SpaceType,
+} from "@/verticals/carpentry/schemas/scene.schema";
+
+const SPACE_ICONS: Record<SpaceType, string> = {
+  KITCHEN: "🍳",
+  BATHROOM: "🚿",
+  CLOSET: "👗",
+  ENTERTAINMENT: "📺",
+  OFFICE: "💻",
+};
+
+interface ShareRoomPayload {
+  spaceId: string;
+  spaceName: string;
+  scene: SceneMaster;
+  publicTotalUsd: number;
+  extrasBreakdown: ExtrasPricingSummary | null;
+}
 
 const CarpentryViewer3D = dynamic(
   () => import("@/verticals/carpentry/components/viewer3d/CarpentryViewer3D"),
@@ -23,6 +43,7 @@ interface SharePayload {
   approvedAt: string | null;
   approvedByName: string | null;
   scene: SceneMaster;
+  rooms?: ShareRoomPayload[];
   publicTotalUsd: number;
   extrasBreakdown: ExtrasPricingSummary | null;
 }
@@ -38,6 +59,8 @@ export default function ShareProposalPage() {
   const toggleDoorsOpen = useSceneStore((s) => s.toggleDoorsOpen);
 
   const [proposal, setProposal] = useState<SharePayload | null>(null);
+  const [shareRooms, setShareRooms] = useState<ShareRoomPayload[]>([]);
+  const [activeRoomIdx, setActiveRoomIdx] = useState(0);
   const [qualityTier, setLocalQualityTier] = useState<QualityTier>("PREMIUM");
   const [publicTotalUsd, setPublicTotalUsd] = useState(0);
   const [extrasBreakdown, setExtrasBreakdown] = useState<ExtrasPricingSummary | null>(null);
@@ -65,13 +88,28 @@ export default function ShareProposalPage() {
           return;
         }
         const payload = data as SharePayload;
-        const tier = payload.scene.layers.carpentry?.global_config.quality_tier ?? "PREMIUM";
+        const normalizedRooms: ShareRoomPayload[] =
+          Array.isArray(payload.rooms) && payload.rooms.length > 0
+            ? payload.rooms
+            : [
+                {
+                  spaceId: payload.scene.space.id,
+                  spaceName: payload.spaceName || payload.scene.space.name,
+                  scene: payload.scene,
+                  publicTotalUsd: payload.publicTotalUsd,
+                  extrasBreakdown: payload.extrasBreakdown,
+                },
+              ];
+        const firstRoom = normalizedRooms[0]!;
+        const tier = firstRoom.scene.layers.carpentry?.global_config.quality_tier ?? "PREMIUM";
         setProposal(payload);
+        setShareRooms(normalizedRooms);
+        setActiveRoomIdx(0);
         setLocalQualityTier(tier);
-        setPublicTotalUsd(payload.publicTotalUsd);
-        setExtrasBreakdown(payload.extrasBreakdown);
+        setPublicTotalUsd(firstRoom.publicTotalUsd);
+        setExtrasBreakdown(firstRoom.extrasBreakdown);
         setApproverName(payload.approvedByName ?? "");
-        loadFullScene(payload.scene, payload.clientName);
+        loadFullScene(firstRoom.scene, payload.clientName);
         selectModule(null);
       } catch {
         if (!cancelled) {
@@ -87,6 +125,24 @@ export default function ShareProposalPage() {
       cancelled = true;
     };
   }, [token, loadFullScene, selectModule]);
+
+  function handleSwitchShareRoom(idx: number) {
+    if (!proposal || idx < 0 || idx >= shareRooms.length || idx === activeRoomIdx) return;
+    const room = shareRooms[idx]!;
+    setActiveRoomIdx(idx);
+    setPublicTotalUsd(room.publicTotalUsd);
+    setExtrasBreakdown(room.extrasBreakdown);
+    setLocalQualityTier(
+      room.scene.layers.carpentry?.global_config.quality_tier ?? qualityTier
+    );
+    loadFullScene(room.scene, proposal.clientName);
+    selectModule(null);
+  }
+
+  const totalHouseUsd = shareRooms.reduce(
+    (sum, r, idx) => sum + (idx === activeRoomIdx ? publicTotalUsd : r.publicTotalUsd),
+    0
+  );
 
   async function handleTierChange(nextTier: QualityTier) {
     if (!proposal || proposal.isLocked || nextTier === qualityTier || tierLoading) return;
@@ -201,7 +257,8 @@ export default function ShareProposalPage() {
               DPB Studio • Propuesta Interactiva
             </div>
             <div className="truncate text-[11px] text-zinc-400">
-              {proposal.clientName} • {proposal.spaceName}
+              {proposal.clientName} •{" "}
+              {shareRooms[activeRoomIdx]?.spaceName ?? proposal.spaceName}
             </div>
           </div>
         </div>
@@ -216,6 +273,37 @@ export default function ShareProposalPage() {
           {proposal.isLocked ? "✓ Aprobado" : "Borrador para Revisión"}
         </span>
       </header>
+
+      {/* Pestañas de habitaciones si la propuesta es multi-espacio */}
+      {shareRooms.length > 1 && (
+        <div className="flex h-10 shrink-0 items-center gap-2 overflow-x-auto border-b border-zinc-800 bg-zinc-900/70 px-4">
+          <span className="shrink-0 text-[11px] font-semibold text-zinc-400">
+            🏠 Espacios ({shareRooms.length}):
+          </span>
+          {shareRooms.map((room, idx) => {
+            const rType = room.scene.space.space_type ?? "KITCHEN";
+            const active = idx === activeRoomIdx;
+            return (
+              <button
+                key={`${room.spaceId}_${idx}`}
+                type="button"
+                onClick={() => handleSwitchShareRoom(idx)}
+                className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  active
+                    ? "border-amber-500/70 bg-amber-500/15 text-amber-200"
+                    : "border-zinc-800 bg-zinc-950/80 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+                }`}
+              >
+                <span>{SPACE_ICONS[rType]}</span>
+                <span className="max-w-40 truncate">{room.spaceName}</span>
+                <span className="text-[10px] opacity-80">
+                  ${(idx === activeRoomIdx ? publicTotalUsd : room.publicTotalUsd).toLocaleString("en-US")}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Lienzo 3D principal */}
       <main className="relative flex-1 min-h-0 bg-zinc-950">
@@ -243,13 +331,21 @@ export default function ShareProposalPage() {
           <div className="flex flex-wrap items-center gap-4">
             <div>
               <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                <span>Presupuesto Oficial</span>
+                <span>
+                  {shareRooms.length > 1 ? "Total Casa" : "Presupuesto Oficial"}
+                </span>
                 {tierLoading && <span className="text-amber-400">Recalculando...</span>}
               </div>
               <div className="text-3xl font-extrabold leading-none tracking-tight text-white">
-                ${publicTotalUsd.toLocaleString("en-US")}
+                ${(shareRooms.length > 1 ? totalHouseUsd : publicTotalUsd).toLocaleString("en-US")}
                 <span className="ml-1.5 text-xs font-semibold text-zinc-400">USD</span>
               </div>
+              {shareRooms.length > 1 && (
+                <div className="mt-1 text-[10px] font-semibold text-amber-300">
+                  Subtotal {shareRooms[activeRoomIdx]?.spaceName ?? "Espacio"}: $
+                  {publicTotalUsd.toLocaleString("en-US")} USD
+                </div>
+              )}
             </div>
 
             <div className="space-y-1 border-l border-zinc-800 pl-4 text-[11px] text-zinc-400">

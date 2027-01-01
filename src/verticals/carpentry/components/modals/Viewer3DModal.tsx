@@ -4,10 +4,53 @@ import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSceneStore, type LedFace } from "@/store/useSceneStore";
+import NumericMeasureInput from "@/components/NumericMeasureInput";
 import {
   calculateExtrasPricing,
   type ExtrasPricingSummary,
 } from "@/verticals/carpentry/engine/extrasPricing";
+import {
+  COUNTERTOP_STYLES,
+  FLOOR_STYLES,
+  type BacksplashStyle,
+  type FloorStyleId,
+} from "@/verticals/carpentry/components/viewer3d/architecturalTextures";
+import {
+  ROOM_PRESET_LIST,
+  type RoomPresetId,
+} from "@/verticals/carpentry/components/viewer3d/roomPresets";
+import type {
+  CountertopStyle,
+  SpaceType,
+} from "@/verticals/carpentry/schemas/scene.schema";
+
+const SPACE_LABELS: Record<SpaceType, string> = {
+  KITCHEN: "🍳 Cocina",
+  BATHROOM: "🚿 Baño",
+  CLOSET: "👗 Closet",
+  ENTERTAINMENT: "📺 Sala TV",
+  OFFICE: "💻 Oficina",
+};
+
+const ROOM_SWATCH_CLASSES: Record<RoomPresetId, string> = {
+  DARK_CHARCOAL: "bg-[#1E1F22] border-[#393D3C]",
+  BROWN_WHITE: "bg-[#3D2D25] border-[#F5F0E6]",
+  WHITE_GRAY: "bg-[#565A5E] border-[#F4F5F7]",
+  WARM_BEIGE: "bg-[#8E867E] border-[#E6D5BD]",
+};
+
+const FLOOR_SWATCH_CLASSES: Record<FloorStyleId, string> = {
+  AUTO: "bg-[#D8D8D5]",
+  CERAMIC_LIGHT: "bg-[#E2DFD9]",
+  CERAMIC_CONCRETE: "bg-[#94989A]",
+  CERAMIC_TERRACOTTA: "bg-[#B56A4A]",
+  MARBLE_CALACATTA: "bg-[#F3F2EE]",
+  MARBLE_NERO: "bg-[#1E2024]",
+  MARBLE_CREAM: "bg-[#E3D4BC]",
+  WOOD_OAK_PLANK: "bg-[#B88E5E]",
+  WOOD_WALNUT_PLANK: "bg-[#6B472E]",
+  WOOD_HERRINGBONE: "bg-[#9E7247]",
+};
 
 const CarpentryViewer3D = dynamic(
   () => import("@/verticals/carpentry/components/viewer3d/CarpentryViewer3D"),
@@ -41,8 +84,15 @@ export default function Viewer3DModal({
   const [activeTab, setActiveTab] = useState<"LED" | "SHELVES" | "PLINTH">(
     initialTab ?? "SHELVES"
   );
+  const [capturing, setCapturing] = useState(false);
+  const [renderSaved, setRenderSaved] = useState(false);
+  const [showroomEnabled, setShowroomEnabled] = useState(true);
+  const [backsplashStyle, setBacksplashStyle] = useState<BacksplashStyle>("MARBLE_GREEN");
 
   const scene = useSceneStore((s) => s.scene);
+  const rooms = useSceneStore((s) => s.rooms);
+  const view3DScope = useSceneStore((s) => s.view3DScope);
+  const setView3DScope = useSceneStore((s) => s.setView3DScope);
   const displayUnit = useSceneStore((s) => s.displayUnit);
   const selectedModuleId = useSceneStore((s) => s.selectedModuleId);
   const doorsOpen = useSceneStore((s) => s.doorsOpen);
@@ -50,6 +100,22 @@ export default function Viewer3DModal({
   const moduleShelfPositions = useSceneStore((s) => s.moduleShelfPositions);
   const plinthConfig = useSceneStore((s) => s.plinthConfig);
   const updatePlinthConfig = useSceneStore((s) => s.updatePlinthConfig);
+  const setRoomPreset = useSceneStore((s) => s.setRoomPreset);
+  const setFloorStyle = useSceneStore((s) => s.setFloorStyle);
+  const setCountertopStyle = useSceneStore((s) => s.setCountertopStyle);
+
+  const roomPreset: RoomPresetId =
+    (scene.space.room_preset as RoomPresetId | undefined) ?? "WHITE_GRAY";
+  const floorStyle: FloorStyleId =
+    (scene.space.floor_style as FloorStyleId | undefined) ?? "AUTO";
+  const spaceType: SpaceType = scene.space.space_type ?? "KITCHEN";
+  const countertopStyle: CountertopStyle =
+    scene.space.countertop_style ??
+    (spaceType === "KITCHEN" || spaceType === "BATHROOM" ? "QUARTZ_WHITE" : "NONE");
+  const validCountertopStyles = useMemo(
+    () => COUNTERTOP_STYLES.filter((ct) => ct.spaceTypes.includes(spaceType)),
+    [spaceType]
+  );
 
   const toggleDoorsOpen = useSceneStore((s) => s.toggleDoorsOpen);
   const addModuleLed = useSceneStore((s) => s.addModuleLed);
@@ -79,6 +145,9 @@ export default function Viewer3DModal({
       )
     : [];
 
+  const toDisplay = (mm: number) =>
+    displayUnit === "cm" ? Number((mm / 10).toFixed(1)) : Math.round(mm);
+  const toMm = (val: number) => (displayUnit === "cm" ? val * 10 : val);
   const fmtMeasure = (mm: number) =>
     displayUnit === "cm" ? `${Number((mm / 10).toFixed(1))} cm` : `${Math.round(mm)} mm`;
 
@@ -100,6 +169,16 @@ export default function Viewer3DModal({
   }, []);
 
   useEffect(() => {
+    function handleDone() {
+      setCapturing(false);
+      setRenderSaved(true);
+      setTimeout(() => setRenderSaved(false), 4000);
+    }
+    window.addEventListener("dpb:capture-render-done", handleDone);
+    return () => window.removeEventListener("dpb:capture-render-done", handleDone);
+  }, []);
+
+  useEffect(() => {
     if (open && initialTab) {
       setActiveTab(initialTab);
     }
@@ -110,7 +189,11 @@ export default function Viewer3DModal({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        onClose();
+      }
     }
     window.addEventListener("keydown", handleKey);
     return () => {
@@ -152,6 +235,15 @@ export default function Viewer3DModal({
     }
   }
 
+  function handleCaptureRender() {
+    if (capturing) return;
+    setCapturing(true);
+    setRenderSaved(false);
+    window.dispatchEvent(
+      new CustomEvent("dpb:capture-render", { detail: { source: "modal" } })
+    );
+  }
+
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/90 p-4 backdrop-blur-sm"
@@ -186,6 +278,171 @@ export default function Viewer3DModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {renderSaved && (
+              <span className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                ✓ Render Ultra 4K guardado para PDF
+              </span>
+            )}
+            {rooms.length > 1 && (
+              <div className="flex items-center gap-0.5 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setView3DScope("HOUSE")}
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                    view3DScope === "HOUSE"
+                      ? "bg-sky-500 text-zinc-950"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  🏠 Toda la Casa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView3DScope("ACTIVE_ROOM")}
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                    view3DScope === "ACTIVE_ROOM"
+                      ? "bg-amber-500 text-zinc-950"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  🚪 Habitación Actual
+                </button>
+              </div>
+            )}
+
+            <button
+              onClick={handleCaptureRender}
+              disabled={capturing}
+              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-400 disabled:opacity-50"
+            >
+              {capturing ? "Capturando 4K..." : "📸 Render Ultra 4K"}
+            </button>
+
+            {/* Controles de Escenario Arquitectónico */}
+            <button
+              onClick={() => setShowroomEnabled((v) => !v)}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                showroomEnabled
+                  ? "border-stone-300 bg-stone-100 text-zinc-950 hover:bg-white"
+                  : "border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-zinc-500"
+              }`}
+            >
+              🏛️ Escenario
+            </button>
+
+            <label
+              className={`flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 ${
+                showroomEnabled ? "" : "opacity-40"
+              }`}
+            >
+              <span className="font-semibold text-zinc-400">🪨 Tope / Encimera</span>
+              <select
+                value={countertopStyle}
+                disabled={!showroomEnabled}
+                onChange={(e) => setCountertopStyle(e.target.value as CountertopStyle)}
+                className="bg-zinc-950 text-[11px] font-semibold text-zinc-100 outline-none disabled:cursor-not-allowed"
+              >
+                {validCountertopStyles.map((ct) => (
+                  <option key={ct.id} value={ct.id}>
+                    {ct.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {spaceType === "KITCHEN" ? (
+              <div className="flex items-center gap-0.5 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
+                {(
+                  [
+                    { id: "MARBLE_GREEN", label: "Mármol Verde" },
+                    { id: "MARBLE_WHITE", label: "Mármol Blanco" },
+                    { id: "STONE_GREY", label: "Gris" },
+                    { id: "NONE", label: "Sin Salpicadero" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    disabled={!showroomEnabled}
+                    onClick={() => setBacksplashStyle(opt.id)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
+                      backsplashStyle === opt.id && showroomEnabled
+                        ? "bg-emerald-600 text-white"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-amber-300">
+                {SPACE_LABELS[spaceType]}
+              </span>
+            )}
+
+            {/* Selector compacto de Suelo agrupado */}
+            <label
+              className={`flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-300 ${
+                showroomEnabled ? "" : "opacity-40"
+              }`}
+            >
+              <span className="font-semibold text-zinc-400">Suelo</span>
+              <span
+                className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-zinc-600 ${FLOOR_SWATCH_CLASSES[floorStyle]}`}
+              />
+              <select
+                value={floorStyle}
+                disabled={!showroomEnabled}
+                onChange={(e) => setFloorStyle(e.target.value as FloorStyleId)}
+                className="bg-zinc-950 text-[11px] font-semibold text-zinc-100 outline-none disabled:cursor-not-allowed"
+              >
+                <optgroup label="Automático">
+                  <option value="AUTO">Según ambiente</option>
+                </optgroup>
+                <optgroup label="Cerámica">
+                  {FLOOR_STYLES.filter((f) => f.category === "CERAMICA").map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Mármol">
+                  {FLOOR_STYLES.filter((f) => f.category === "MARMOL").map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Madera">
+                  {FLOOR_STYLES.filter((f) => f.category === "MADERA").map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </label>
+
+            {/* Selector compacto de Ambiente Arquitectónico */}
+            <div className="flex items-center gap-0.5 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
+              {ROOM_PRESET_LIST.map((preset) => (
+                <button
+                  key={preset.id}
+                  disabled={!showroomEnabled}
+                  onClick={() => setRoomPreset(preset.id)}
+                  className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-semibold transition disabled:opacity-40 ${
+                    roomPreset === preset.id && showroomEnabled
+                      ? "bg-zinc-200 text-zinc-950"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full border-2 ${ROOM_SWATCH_CLASSES[preset.id]}`}
+                  />
+                  {preset.label}
+                </button>
+              ))}
+            </div>
             <button
               onClick={toggleDoorsOpen}
               className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
@@ -393,9 +650,19 @@ export default function Viewer3DModal({
                         }
                         className="accent-amber-500"
                       />
-                      <b className="min-w-[46px] text-amber-300">
-                        {fmtMeasure(plinthConfig.heightMm)}
-                      </b>
+                      <NumericMeasureInput
+                        value={toDisplay(plinthConfig.heightMm)}
+                        min={toDisplay(60)}
+                        max={toDisplay(180)}
+                        step={displayUnit === "cm" ? 1 : 10}
+                        unitLabel={displayUnit}
+                        ariaLabel="Altura de rodapié"
+                        onChange={(val) =>
+                          updatePlinthConfig({ heightMm: Math.round(toMm(val)) })
+                        }
+                        className="w-16 rounded-md border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-right text-[11px] font-bold text-amber-300 outline-none focus:border-amber-500"
+                      />
+                      <span className="text-[10px] text-zinc-500">{displayUnit}</span>
                     </label>
                   </>
                 )}
@@ -546,7 +813,15 @@ export default function Viewer3DModal({
 
         {/* Lienzo 3D */}
         <div className="relative h-full w-full flex-1 min-h-0">
-          <CarpentryViewer3D />
+          <CarpentryViewer3D
+            isModal
+            showroomEnabled={showroomEnabled}
+            backsplashStyle={backsplashStyle}
+            roomPreset={roomPreset}
+            floorStyle={floorStyle}
+            countertopStyle={countertopStyle}
+            spaceType={spaceType}
+          />
         </div>
       </div>
     </div>,
